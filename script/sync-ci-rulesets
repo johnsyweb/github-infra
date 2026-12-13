@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Sync require-ci-clean-build rulesets from renovate/rulesets.yaml.
+# Requires: gh, python3, and a token with admin on each public repo
+# (RENOVATE_SYNC_PAT classic PAT with repo is enough for johnsyweb-owned repos).
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+config="${1:-renovate/rulesets.yaml}"
+owner="${GITHUB_REPOSITORY_OWNER:-johnsyweb}"
+
+if [[ ! -f "$config" ]]; then
+  echo "error: missing $config" >&2
+  exit 1
+fi
+
+if [[ -z "${GH_TOKEN:-${RENOVATE_SYNC_PAT:-${GITHUB_TOKEN:-}}}" ]]; then
+  if token="$(gh auth token 2>/dev/null)"; then
+    export GH_TOKEN="$token"
+  else
+    echo "error: set RENOVATE_SYNC_PAT (classic PAT with repo) or run gh auth login" >&2
+    exit 1
+  fi
+else
+  export GH_TOKEN="${RENOVATE_SYNC_PAT:-${GH_TOKEN:-$GITHUB_TOKEN}}"
+fi
+
+export RULESET_CONFIG="$config"
+export RULESET_OWNER="$owner"
+
+python3 <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def parse_rulesets(path):
+    ruleset_name = "require-ci-clean-build"
+    target_branch = "main"
+    repos = {}
+    current_repo = None
+    in_checks = False
+    section = None
+
+    for raw in path.read_text().splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+
+        if stripped.startswith("ruleset_name:"):
+            ruleset_name = stripped.split(":", 1)[1].strip().strip("'\"")
+            section = None
+            current_repo = None
+            in_checks = False
+            continue
+        if stripped.startswith("target_branch:"):
+            target_branch = stripped.split(":", 1)[1].strip().strip("'\"")
+            section = None
+            current_repo = None
+            in_checks = False
+            continue
+        if stripped == "repos:":
+            section = "repos"
+            current_repo = None
+            in_checks = False
+            continue
+        if section != "repos":
+            continue
+
+        if indent == 2 and stripped.endswith(":"):
+            current_repo = stripped[:-1].strip()
+            repos[current_repo] = {"checks": [], "skip": False}
+            in_checks = False
+            continue
+        if current_repo is None:
+            continue
+        if stripped.startswith("skip:"):
+            value = stripped.split(":", 1)[1].strip().lower()
+            repos[current_repo]["skip"] = value in {"true", "yes", "1"}
+            in_checks = False
+            continue
+        if stripped == "checks:":
+            in_checks = True
+            continue
+        if in_checks and stripped.startswith("- "):
+            repos[current_repo]["checks"].append(stripped[2:].strip().strip("'\""))
+            continue
+        in_checks = False
+
+    return {
+        "ruleset_name": ruleset_name,
+        "target_branch": target_branch,
+        "repos": repos,
+    }
+
+
+def gh_api(args, input_data=None):
+    return subprocess.run(
+        ["gh", "api", *args],
+        input=input_data,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+plan = parse_rulesets(Path(os.environ["RULESET_CONFIG"]))
+owner = os.environ["RULESET_OWNER"]
+ruleset_name = plan["ruleset_name"]
+target_branch = plan["target_branch"]
+repos = plan["repos"]
+
+print(f"Ruleset: {ruleset_name} (branch {target_branch})")
+
+for name, cfg in sorted(repos.items()):
+    if cfg.get("skip"):
+        print(f"skip: {name}")
+        continue
+
+    checks = cfg.get("checks") or []
+    if not checks:
+        print(f"error: {name} has no checks and is not skipped", file=sys.stderr)
+        sys.exit(1)
+    if "renovate-verify" not in checks:
+        print(
+            f"error: {name} must include renovate-verify (aube-lock gate)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    list_res = gh_api(
+        [
+            f"repos/{owner}/{name}/rulesets",
+            "--jq",
+            f'.[] | select(.name=="{ruleset_name}") | .id',
+        ]
+    )
+    if list_res.returncode != 0:
+        err = list_res.stderr.strip()
+        if "Upgrade to GitHub Pro" in err or "HTTP 403" in err:
+            print(f"skip: {name} (rulesets unavailable)")
+            continue
+        print(f"error: list rulesets for {name}: {err}", file=sys.stderr)
+        sys.exit(1)
+
+    existing_id = list_res.stdout.strip()
+    body = {
+        "name": ruleset_name,
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+            "ref_name": {
+                "include": [f"refs/heads/{target_branch}"],
+                "exclude": [],
+            }
+        },
+        "rules": [
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "strict_required_status_checks_policy": False,
+                    "do_not_enforce_on_create": False,
+                    "required_status_checks": [{"context": c} for c in checks],
+                },
+            }
+        ],
+        "bypass_actors": [],
+    }
+    payload = json.dumps(body)
+
+    if existing_id:
+        print(f"update: {name} ({existing_id}) -> {', '.join(checks)}")
+        res = gh_api(
+            [
+                "--method",
+                "PUT",
+                f"repos/{owner}/{name}/rulesets/{existing_id}",
+                "--input",
+                "-",
+            ],
+            input_data=payload,
+        )
+    else:
+        print(f"create: {name} -> {', '.join(checks)}")
+        res = gh_api(
+            [
+                "--method",
+                "POST",
+                f"repos/{owner}/{name}/rulesets",
+                "--input",
+                "-",
+            ],
+            input_data=payload,
+        )
+
+    if res.returncode != 0:
+        print(f"error: sync {name}: {res.stderr}", file=sys.stderr)
+        sys.exit(1)
+
+print("ruleset sync complete")
+PY

@@ -1,12 +1,15 @@
 # github-infra
 
-Declarative GitHub account wiring for johnsyweb. Today it manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access.
+Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, and the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green.
 
-Keeps fleet membership in git instead of the Mend UI, so adding or removing a Renovate repo is a reviewed PR that the sync workflow applies. Shared Renovate *config* and the no-App aube-lock workflow live in [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
+Keeps fleet membership and merge gates in git instead of the Mend UI / per-repo clicks. Shared Renovate *config* and the no-App aube-lock workflow live in [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
 
 [![sync-renovate-repos](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml)
+[![sync-ci-rulesets](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml)
 
 ## Getting started
+
+### Renovate app membership
 
 Edit [`renovate/repos.yaml`](renovate/repos.yaml) so `repos:` lists every repository the Mend app should access (sorted alphabetically), then merge to `main` (or run **sync-renovate-repos** via `workflow_dispatch`). The workflow adds missing repos and removes extras.
 
@@ -22,6 +25,24 @@ repos:
   - tampermonkey-parkrun
 ```
 
+### CI rulesets (automerge gates)
+
+Edit [`renovate/rulesets.yaml`](renovate/rulesets.yaml) so each public fleet repo lists the Check Run names that must be green before merge. Always include `renovate-verify` (from aube-lock). Consumer CI job names must match that repo’s workflow / `status_check_names`.
+
+```yaml
+ruleset_name: require-ci-clean-build
+target_branch: main
+repos:
+  crashcourse:
+    checks:
+      - renovate-verify
+      - build
+  parkrun-by-lga:
+    skip: true # private; rulesets need GitHub Pro
+```
+
+Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-build` ruleset on each repo. Together with `platformAutomerge: true` in [renovate-config](https://github.com/johnsyweb/renovate-config), Renovate enables GitHub auto-merge on open PRs and GitHub merges once those required checks pass.
+
 First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) is under [Local development](#local-development).
 
 ## Help
@@ -34,7 +55,7 @@ First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) 
 
 ## Development status
 
-Maintained. Renovate membership is the first wiring surface; other account automation may land later.
+Maintained. Renovate membership and CI rulesets for the aube + mise fleet.
 
 ## Local development
 
@@ -43,6 +64,7 @@ Requires `gh`, `python3`, and a classic PAT exported as `RENOVATE_SYNC_PAT` (`re
 ```bash
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 ./script/sync-renovate-repos
+./script/sync-ci-rulesets
 ```
 
 ### One-time: install Mend Renovate
@@ -64,7 +86,7 @@ export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 
 | Scope | Why |
 | --- | --- |
-| `repo` | Add/remove repositories on the installation |
+| `repo` | Add/remove repositories on the installation; create/update rulesets |
 | `read:user` | List repositories already on the installation |
 
 Create at [github.com/settings/tokens](https://github.com/settings/tokens) (classic), then:
@@ -79,7 +101,8 @@ Rotate periodically. If sync fails with HTTP 403 mentioning `read:user`, recreat
 
 1. Land Renovate + aube-lock in that repository, including the README refresh gate (see [renovate-config — Use in a repo](https://github.com/johnsyweb/renovate-config#use-in-a-repo)).
 2. Insert the repo name under `repos:` in `renovate/repos.yaml` in alphabetical order.
-3. Merge; sync workflow updates the Mend installation.
+3. Add a `require-ci-clean-build` entry in `renovate/rulesets.yaml` with `renovate-verify` plus that repo’s CI job names (or `skip: true` if rulesets are unavailable).
+4. Merge; sync workflows update the Mend installation and rulesets.
 
 ### Out of scope
 
@@ -89,8 +112,8 @@ Rotate periodically. If sync fails with HTTP 403 mentioning `read:user`, recreat
 
 ## Contributing
 
-Open a PR that updates `renovate/repos.yaml` (and docs when the checklist changes). Prefer Conventional Commits. After merge, confirm the [sync-renovate-repos](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml) workflow succeeded.
+Open a PR that updates `renovate/repos.yaml` and/or `renovate/rulesets.yaml` (and docs when the checklist changes). Prefer Conventional Commits. After merge, confirm the sync workflows succeeded.
 
 ## Releasing
 
-Pushing to `main` runs **sync-renovate-repos**, which reconciles Mend installation membership to `renovate/repos.yaml`. Manual runs use **Actions → sync-renovate-repos → Run workflow**.
+Pushing to `main` runs **sync-renovate-repos** and/or **sync-ci-rulesets** when their paths change. Manual runs use **Actions → … → Run workflow**.
