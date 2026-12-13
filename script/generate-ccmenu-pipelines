@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-"""Build a CCMenu pipelines.json for every active Actions workflow on the
-default branch of each non-archived repository under the account owner.
+"""Build a CCMenu pipelines.json for active Actions workflows that have run on
+the default branch of each non-archived repository under the account owner.
+
+Workflows with no runs on the default branch (e.g. aube-lock on Renovate
+branches only) are omitted — CCMenu would show them with no status.
 
 Requires: gh
 Env: GH_TOKEN — GitHub App installation token (CI) or any token that can
@@ -148,6 +151,26 @@ def list_active_workflows(full_name: str) -> list[tuple[str, str]]:
     return workflows
 
 
+def has_runs_on_branch(full_name: str, workflow_ref: str, branch: str) -> bool:
+    """True when CCMenu would have a status (at least one run on branch)."""
+    result = gh(
+        "api",
+        (
+            f"repos/{full_name}/actions/workflows/{workflow_ref}/runs"
+            f"?branch={branch}&per_page=1"
+        ),
+        "--jq",
+        ".total_count",
+        check=False,
+    )
+    if result.returncode != 0:
+        return False
+    try:
+        return int(result.stdout.strip()) > 0
+    except ValueError:
+        return False
+
+
 def main() -> None:
     os.chdir(Path(__file__).resolve().parent.parent)
     ensure_gh_auth()
@@ -160,9 +183,13 @@ def main() -> None:
         die(f"no repositories found for {owner}")
 
     entries: list[dict[str, str]] = []
+    skipped = 0
     for full_name, default_branch in repos:
         repo_name = full_name.rsplit("/", 1)[-1]
         for basename, name in list_active_workflows(full_name):
+            if not has_runs_on_branch(full_name, basename, default_branch):
+                skipped += 1
+                continue
             entries.append(
                 {
                     "feedName": "",
@@ -176,6 +203,11 @@ def main() -> None:
             )
 
     print(f"Scanned {len(repos)} repositories…", file=sys.stderr)
+    if skipped:
+        print(
+            f"Skipped {skipped} active workflow(s) with no runs on the default branch.",
+            file=sys.stderr,
+        )
     entries.sort(
         key=lambda e: (e["name"].split(" | ", 1)[0].lower(), e["name"].lower())
     )
