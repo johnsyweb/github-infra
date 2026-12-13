@@ -96,7 +96,7 @@ After merge, smoke-test with **Actions → weekly-open-items-digest → Run work
 
 ### Weekly CCMenu pipelines.json
 
-Every Saturday at 09:30 Australia/Sydney (and on demand), **generate-ccmenu-pipelines** lists every **active** GitHub Actions workflow on the **default branch** of each non-archived `johnsyweb` repository and uploads a [CCMenu](https://ccmenu.org/)-compatible `pipelines.json` as a workflow artifact (90-day retention). CCMenu still polls GitHub for build status; this file is only the importable feed list.
+Every Saturday at 09:30 Australia/Sydney (and on demand), **generate-ccmenu-pipelines** lists every **active** GitHub Actions workflow that has **at least one run on the default branch** of each non-archived `johnsyweb` repository and uploads a [CCMenu](https://ccmenu.org/)-compatible `pipelines.json` as a workflow artifact (90-day retention). Workflows that only run elsewhere (e.g. aube-lock on Renovate branches) are omitted so CCMenu does not show empty status. CCMenu still polls GitHub for build status; this file is only the importable feed list.
 
 Uses the same GitHub App as the Slack digest (**Actions: Read** required). Locally:
 
