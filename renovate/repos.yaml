@@ -9,6 +9,7 @@ repos:
   - ambassy
   - eventuate
   - foretoken
+  - myki
   - parkrun-by-lga
   - progression
   - tampermonkey-parkrun
