@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Apply settings/repos.yaml to every non-archived repository under the owner.
+# Requires: gh, python3, RENOVATE_SYNC_PAT (classic PAT with repo) or gh auth.
+# Set DRY_RUN=1 to print planned changes without PATCHing.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+config="${1:-settings/repos.yaml}"
+owner="${GITHUB_REPOSITORY_OWNER:-johnsyweb}"
+
+if [[ ! -f "$config" ]]; then
+  echo "error: missing $config" >&2
+  exit 1
+fi
+
+if [[ -z "${GH_TOKEN:-${RENOVATE_SYNC_PAT:-${GITHUB_TOKEN:-}}}" ]]; then
+  if token="$(gh auth token 2>/dev/null)"; then
+    export GH_TOKEN="$token"
+  else
+    echo "error: set RENOVATE_SYNC_PAT (classic PAT with repo) or run gh auth login" >&2
+    exit 1
+  fi
+else
+  export GH_TOKEN="${RENOVATE_SYNC_PAT:-${GH_TOKEN:-$GITHUB_TOKEN}}"
+fi
+
+export REPO_SETTINGS_CONFIG="$config"
+export REPO_SETTINGS_OWNER="$owner"
+export REPO_SETTINGS_DRY_RUN="${DRY_RUN:-0}"
+
+python3 <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def parse_settings(path: Path) -> dict:
+    delete_branch_on_merge = None
+    for raw in path.read_text().splitlines():
+        line = raw.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        if line.startswith("delete_branch_on_merge:"):
+            value = line.split(":", 1)[1].strip().lower()
+            if value in {"true", "yes", "1"}:
+                delete_branch_on_merge = True
+            elif value in {"false", "no", "0"}:
+                delete_branch_on_merge = False
+            else:
+                raise SystemExit(
+                    f"error: delete_branch_on_merge must be true/false, got {value!r}"
+                )
+    if delete_branch_on_merge is None:
+        raise SystemExit("error: set delete_branch_on_merge in settings/repos.yaml")
+    return {"delete_branch_on_merge": delete_branch_on_merge}
+
+
+def gh_json(args: list[str]):
+    result = subprocess.run(
+        ["gh", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+def gh_api(method, path, fields=None):
+    args = ["api", "-X", method, path]
+    if fields:
+        args.append("--input")
+        args.append("-")
+        result = subprocess.run(
+            ["gh", *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            input=json.dumps(fields),
+        )
+    else:
+        result = subprocess.run(
+            ["gh", *args],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    return json.loads(result.stdout) if result.stdout.strip() else None
+
+
+owner = os.environ["REPO_SETTINGS_OWNER"]
+dry_run = os.environ.get("REPO_SETTINGS_DRY_RUN", "0") == "1"
+desired = parse_settings(Path(os.environ["REPO_SETTINGS_CONFIG"]))
+
+repos = gh_json(
+    [
+        "repo",
+        "list",
+        owner,
+        "--limit",
+        "1000",
+        "--json",
+        "name,isArchived,deleteBranchOnMerge",
+    ]
+)
+active = [r for r in repos if not r.get("isArchived")]
+print(f"Checking {len(active)} non-archived repositories under {owner}…")
+
+updated = 0
+unchanged = 0
+for repo in sorted(active, key=lambda r: r["name"].lower()):
+    name = repo["name"]
+    current = bool(repo.get("deleteBranchOnMerge"))
+    want = bool(desired["delete_branch_on_merge"])
+    if current == want:
+        unchanged += 1
+        continue
+    full = f"{owner}/{name}"
+    if dry_run:
+        print(f"would set delete_branch_on_merge={want} on {full} (was {current})")
+        updated += 1
+        continue
+    gh_api(
+        "PATCH",
+        f"repos/{full}",
+        {"delete_branch_on_merge": want},
+    )
+    print(f"set delete_branch_on_merge={want} on {full}")
+    updated += 1
+
+print(f"done: {updated} updated, {unchanged} already correct")
+if dry_run and updated:
+    sys.exit(0)
+PY

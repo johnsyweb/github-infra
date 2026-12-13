@@ -1,11 +1,12 @@
 # github-infra
 
-Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green, and a **Saturday morning Slack digest** of every open pull request and issue under the personal account (GitHub’s built-in reminders only cover organisations).
+Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green, **default repo settings** (e.g. auto-delete head branches) across the personal account, and a **Saturday morning Slack digest** of every open pull request and issue under the personal account (GitHub’s built-in reminders only cover organisations).
 
 Keeps fleet membership and merge gates in git instead of the Mend UI / per-repo clicks. Shared Renovate *config* and the no-App aube-lock workflow live in [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
 
 [![sync-renovate-repos](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml)
 [![sync-ci-rulesets](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml)
+[![sync-repo-settings](https://github.com/johnsyweb/github-infra/actions/workflows/sync-repo-settings.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-repo-settings.yml)
 [![weekly-open-items-digest](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml)
 
 ## Getting started
@@ -49,6 +50,21 @@ Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-bu
 
 First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) is under [Local development](#local-development).
 
+### Default repository settings
+
+[`settings/repos.yaml`](settings/repos.yaml) holds account-wide defaults applied to every non-archived repository under `johnsyweb` (including new ones, via a Monday morning sync):
+
+```yaml
+delete_branch_on_merge: true
+```
+
+Edit the file and merge (or run **sync-repo-settings**). Locally:
+
+```bash
+./script/sync-repo-settings
+DRY_RUN=1 ./script/sync-repo-settings   # print planned PATCHes only
+```
+
 ### Weekly Slack digest (personal repos)
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
@@ -87,7 +103,7 @@ After merge, smoke-test with **Actions → weekly-open-items-digest → Run work
 
 ## Development status
 
-Maintained. Renovate membership, CI rulesets for the aube + mise fleet, and the weekly personal-repo open-items Slack digest.
+Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-wide repo settings, and the weekly personal-repo open-items Slack digest.
 
 ## Local development
 
@@ -97,6 +113,7 @@ Requires `gh`, `python3`, and a classic PAT exported as `RENOVATE_SYNC_PAT` (`re
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
+./script/sync-repo-settings
 DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest   # uses gh auth; App token only needed in CI
 ```
 
@@ -119,7 +136,7 @@ DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest   # uses gh auth; App token o
 
 | Scope | Why |
 | --- | --- |
-| `repo` | Add/remove repositories on the installation; create/update rulesets |
+| `repo` | Add/remove repositories on the installation; create/update rulesets; patch repo settings |
 | `read:user` | List repositories already on the installation |
 
 Create at [github.com/settings/tokens](https://github.com/settings/tokens) (classic), then:
@@ -145,8 +162,8 @@ Rotate periodically. If sync fails with HTTP 403 mentioning `read:user`, recreat
 
 ## Contributing
 
-Open a PR that updates `renovate/repos.yaml` and/or `renovate/rulesets.yaml` (and docs when the checklist changes). Prefer Conventional Commits. After merge, confirm the sync workflows succeeded.
+Open a PR that updates `renovate/repos.yaml`, `renovate/rulesets.yaml`, and/or `settings/repos.yaml` (and docs when the checklist changes). Prefer Conventional Commits. After merge, confirm the sync workflows succeeded.
 
 ## Releasing
 
-Pushing to `main` runs **sync-renovate-repos** and/or **sync-ci-rulesets** when their paths change. Manual runs use **Actions → … → Run workflow**.
+Pushing to `main` runs **sync-renovate-repos**, **sync-ci-rulesets**, and/or **sync-repo-settings** when their paths change. **sync-repo-settings** also runs every Monday morning (Australia/Sydney). Manual runs use **Actions → … → Run workflow**.

@@ -1,0 +1,35 @@
+name: sync-repo-settings
+
+on:
+  schedule:
+    # Catch repos created during the week (Monday 10:00 Australia/Sydney).
+    - cron: '0 10 * * 1'
+      timezone: Australia/Sydney
+  push:
+    branches: [main]
+    paths:
+      - 'settings/repos.yaml'
+      - 'script/sync-repo-settings'
+      - '.github/workflows/sync-repo-settings.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Sync default repository settings
+        env:
+          RENOVATE_SYNC_PAT: ${{ secrets.RENOVATE_SYNC_PAT }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "${RENOVATE_SYNC_PAT}" ]; then
+            echo "::error::Set repository secret RENOVATE_SYNC_PAT (classic PAT with repo scope)"
+            exit 1
+          fi
+          chmod +x script/sync-repo-settings
+          ./script/sync-repo-settings
