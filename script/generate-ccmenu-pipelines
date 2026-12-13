@@ -53,28 +53,37 @@ def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
         check=False,
     )
     if check and result.returncode != 0:
-        raise subprocess.CalledProcessError(
-            result.returncode, result.args, result.stdout, result.stderr
-        )
+        detail = (result.stderr or result.stdout or "").strip()
+        die(f"gh {' '.join(args)} failed (exit {result.returncode})", detail)
     return result
 
 
 def list_repos(owner: str) -> list[tuple[str, str]]:
-    installation = gh("api", "/installation", check=False)
+    # Prefer the installation API: App tokens cannot use `gh repo list`.
+    # Probe /installation/repositories directly (not GET /installation) so a
+    # permissions-scoped token still takes this path when Metadata is granted.
+    jq = (
+        f'.repositories[] | select(.archived == false and .owner.login == "{owner}") '
+        "| [.full_name, .default_branch] | @tsv"
+    )
+    installation = gh(
+        "api",
+        "--paginate",
+        "/installation/repositories",
+        "--jq",
+        jq,
+        check=False,
+    )
     if installation.returncode == 0:
         print("Listing repositories from GitHub App installation…", file=sys.stderr)
-        out = gh(
-            "api",
-            "--paginate",
-            "/installation/repositories",
-            "--jq",
-            (
-                f'.repositories[] | select(.archived == false and .owner.login == "{owner}") '
-                "| [.full_name, .default_branch] | @tsv"
-            ),
-        ).stdout
+        out = installation.stdout
     else:
         print(f"Listing repositories for {owner} via gh…", file=sys.stderr)
+        if installation.stderr.strip():
+            print(
+                f"note: installation repo list unavailable: {installation.stderr.strip()}",
+                file=sys.stderr,
+            )
         out = gh(
             "repo",
             "list",
