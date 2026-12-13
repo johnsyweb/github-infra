@@ -17,6 +17,7 @@ repos:
   - ambassy
   - crashcourse
   - eventuate
+  - foretoken
   - parkrun-by-lga
   - progression
   - tampermonkey-parkrun
