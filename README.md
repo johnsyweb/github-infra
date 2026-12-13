@@ -53,7 +53,7 @@ First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) 
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
 
-Authentication is a **dedicated GitHub App** (Issues / Pull requests / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`.
+Authentication is a **dedicated GitHub App** (Issues / Pull requests / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`. The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`).
 
 One-time App + Slack wiring:
 
