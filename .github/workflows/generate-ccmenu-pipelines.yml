@@ -1,0 +1,45 @@
+name: generate-ccmenu-pipelines
+
+on:
+  schedule:
+    # Saturday 09:30 Australia/Sydney (after weekly-open-items-digest).
+    - cron: '30 9 * * 6'
+      timezone: Australia/Sydney
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pipelines:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.OPEN_ITEMS_DIGEST_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY }}
+          # All repositories on the user installation (not only github-infra).
+          owner: ${{ github.repository_owner }}
+          permission-actions: read
+          permission-metadata: read
+
+      - name: Generate pipelines.json
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          PIPELINES_JSON: ${{ github.workspace }}/pipelines.json
+        run: |
+          chmod +x script/generate-ccmenu-pipelines
+          ./script/generate-ccmenu-pipelines
+
+      - name: Upload pipelines.json
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pipelines.json
+          path: pipelines.json
+          if-no-files-found: error
+          retention-days: 90
