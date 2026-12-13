@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Build a CCMenu pipelines.json for every active Actions workflow on the
+default branch of each non-archived repository under the account owner.
+
+Requires: gh
+Env: GH_TOKEN — GitHub App installation token (CI) or any token that can
+     list the owner's repositories and Actions workflows. Locally, logged-in
+     `gh` is enough when GH_TOKEN is unset.
+     PIPELINES_JSON — output path (default: ./pipelines.json).
+     GITHUB_REPOSITORY_OWNER — account login (default: johnsyweb).
+
+Note: App installation tokens cannot use Search with `user:` / `--owner`;
+we list installation (or user) repositories and fetch workflows per repo.
+The App needs Actions: Read (and Metadata) on all repositories.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def die(message: str, detail: str = "") -> None:
+    print(f"error: {message}", file=sys.stderr)
+    if detail:
+        print(detail.rstrip(), file=sys.stderr)
+    sys.exit(1)
+
+
+def ensure_gh_auth() -> None:
+    if os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN"):
+        if not os.environ.get("GH_TOKEN") and os.environ.get("GITHUB_TOKEN"):
+            os.environ["GH_TOKEN"] = os.environ["GITHUB_TOKEN"]
+        return
+    status = subprocess.run(
+        ["gh", "auth", "status"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if status.returncode != 0:
+        die("set GH_TOKEN (App installation token) or run gh auth login")
+
+
+def gh(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    result = subprocess.run(
+        ["gh", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if check and result.returncode != 0:
+        raise subprocess.CalledProcessError(
+            result.returncode, result.args, result.stdout, result.stderr
+        )
+    return result
+
+
+def list_repos(owner: str) -> list[tuple[str, str]]:
+    installation = gh("api", "/installation", check=False)
+    if installation.returncode == 0:
+        print("Listing repositories from GitHub App installation…", file=sys.stderr)
+        out = gh(
+            "api",
+            "--paginate",
+            "/installation/repositories",
+            "--jq",
+            (
+                f'.repositories[] | select(.archived == false and .owner.login == "{owner}") '
+                "| [.full_name, .default_branch] | @tsv"
+            ),
+        ).stdout
+    else:
+        print(f"Listing repositories for {owner} via gh…", file=sys.stderr)
+        out = gh(
+            "repo",
+            "list",
+            owner,
+            "--limit",
+            "1000",
+            "--json",
+            "nameWithOwner,isArchived,defaultBranchRef",
+            "--jq",
+            ".[] | select(.isArchived|not) | [.nameWithOwner, .defaultBranchRef.name] | @tsv",
+        ).stdout
+
+    repos: list[tuple[str, str]] = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        full_name, default_branch = line.split("\t", 1)
+        if not default_branch:
+            die(f"missing default_branch for {full_name}")
+        repos.append((full_name, default_branch))
+    return repos
+
+
+def list_active_workflows(full_name: str) -> list[tuple[str, str]]:
+    result = gh(
+        "api",
+        "--paginate",
+        f"repos/{full_name}/actions/workflows?per_page=100",
+        "--jq",
+        '.workflows[] | select(.state == "active") | [.path, .name] | @tsv',
+        check=False,
+    )
+    if result.returncode != 0:
+        err = result.stderr
+        print(f"error: cannot list Actions workflows for {full_name}.", file=sys.stderr)
+        if any(
+            needle in err.lower()
+            for needle in (
+                "403",
+                "resource not accessible",
+                "not accessible by integration",
+            )
+        ):
+            print(
+                "error: grant the GitHub App Actions: Read (and Metadata) "
+                "on all repositories, then re-run.",
+                file=sys.stderr,
+            )
+        die("workflow listing failed", err)
+
+    workflows: list[tuple[str, str]] = []
+    for line in result.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        path, _, name = line.partition("\t")
+        basename = path.rsplit("/", 1)[-1]
+        if not basename:
+            continue
+        workflows.append((basename, name or basename))
+    return workflows
+
+
+def main() -> None:
+    os.chdir(Path(__file__).resolve().parent.parent)
+    ensure_gh_auth()
+
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER", "johnsyweb")
+    out = Path(os.environ.get("PIPELINES_JSON", "./pipelines.json"))
+
+    repos = list_repos(owner)
+    if not repos:
+        die(f"no repositories found for {owner}")
+
+    entries: list[dict[str, str]] = []
+    for full_name, default_branch in repos:
+        repo_name = full_name.rsplit("/", 1)[-1]
+        for basename, name in list_active_workflows(full_name):
+            entries.append(
+                {
+                    "feedName": "",
+                    "feedType": "github",
+                    "feedUrl": (
+                        f"https://api.github.com/repos/{full_name}/actions/workflows/"
+                        f"{basename}/runs?branch={default_branch}"
+                    ),
+                    "name": f"{repo_name} | {name}",
+                }
+            )
+
+    print(f"Scanned {len(repos)} repositories…", file=sys.stderr)
+    entries.sort(
+        key=lambda e: (e["name"].split(" | ", 1)[0].lower(), e["name"].lower())
+    )
+    out.write_text(json.dumps(entries, indent=2) + "\n")
+    repo_names = {e["name"].split(" | ", 1)[0] for e in entries}
+    print(
+        f"Wrote {len(entries)} pipeline(s) for {len(repo_names)} repo(s) → {out}",
+        file=sys.stderr,
+    )
+
+
+if __name__ == "__main__":
+    main()
