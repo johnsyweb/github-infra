@@ -2,9 +2,12 @@
 # Build a Slack digest of open pull requests and issues across johnsyweb repos.
 # Requires: gh, curl, python3
 # Env: GH_TOKEN — GitHub App installation token (CI) or any token that can
-#      search issues/PRs across the owner's repositories. Locally, logged-in
+#      list the owner's repositories and their issues/PRs. Locally, logged-in
 #      `gh` is enough when GH_TOKEN is unset.
 #      SLACK_WEBHOOK_URL — omit or set DIGEST_DRY_RUN=1 to print only.
+#
+# Note: App installation tokens cannot use Search with `user:` / `--owner`;
+# we list installation (or user) repositories and fetch open items per repo.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,15 +26,59 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Fetching open pull requests for user:${owner}…" >&2
-gh search prs --owner="$owner" --state=open --limit 1000 \
-  --json repository,title,number,url,author \
-  >"$tmp/prs.json"
+list_repos() {
+  if gh api /installation >/dev/null 2>&1; then
+    echo "Listing repositories from GitHub App installation…" >&2
+    gh api --paginate /installation/repositories \
+      --jq ".repositories[] | select(.archived == false and .owner.login == \"${owner}\") | .full_name"
+  else
+    echo "Listing repositories for ${owner} via gh…" >&2
+    gh repo list "$owner" --limit 1000 --json nameWithOwner,isArchived \
+      --jq '.[] | select(.isArchived|not) | .nameWithOwner'
+  fi
+}
 
-echo "Fetching open issues for user:${owner}…" >&2
-gh search issues --owner="$owner" --state=open --limit 1000 \
-  --json repository,title,number,url,author \
-  'is:issue' >"$tmp/issues.json"
+repos=()
+while IFS= read -r repo; do
+  [[ -n "$repo" ]] && repos+=("$repo")
+done < <(list_repos)
+if ((${#repos[@]} == 0)); then
+  echo "error: no repositories found for ${owner}" >&2
+  exit 1
+fi
+echo "Scanning ${#repos[@]} repositories…" >&2
+
+: >"$tmp/prs.ndjson"
+: >"$tmp/issues.ndjson"
+
+for repo in "${repos[@]}"; do
+  gh api --paginate "repos/${repo}/pulls?state=open&per_page=100" \
+    --jq ".[] | {repository:{nameWithOwner:\"${repo}\"}, title, number, url:.html_url, author:{login:.user.login}}" \
+    >>"$tmp/prs.ndjson"
+  gh api --paginate "repos/${repo}/issues?state=open&per_page=100" \
+    --jq ".[] | select(.pull_request == null) | {repository:{nameWithOwner:\"${repo}\"}, title, number, url:.html_url, author:{login:.user.login}}" \
+    >>"$tmp/issues.ndjson"
+done
+
+python3 - "$tmp/prs.ndjson" "$tmp/issues.ndjson" "$tmp/prs.json" "$tmp/issues.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+
+def ndjson_to_array(src: Path, dest: Path) -> None:
+    items = []
+    if src.exists() and src.stat().st_size:
+        for line in src.read_text().splitlines():
+            line = line.strip()
+            if line:
+                items.append(json.loads(line))
+    dest.write_text(json.dumps(items))
+
+
+ndjson_to_array(Path(sys.argv[1]), Path(sys.argv[3]))
+ndjson_to_array(Path(sys.argv[2]), Path(sys.argv[4]))
+PY
 
 payload=$(
   OWNER="$owner" python3 - "$tmp/prs.json" "$tmp/issues.json" <<'PY'
