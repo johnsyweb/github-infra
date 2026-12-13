@@ -1,11 +1,12 @@
 # github-infra
 
-Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, and the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green.
+Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green, and a **Saturday morning Slack digest** of every open pull request and issue under the personal account (GitHub’s built-in reminders only cover organisations).
 
 Keeps fleet membership and merge gates in git instead of the Mend UI / per-repo clicks. Shared Renovate *config* and the no-App aube-lock workflow live in [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
 
 [![sync-renovate-repos](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-renovate-repos.yml)
 [![sync-ci-rulesets](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml)
+[![weekly-open-items-digest](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml)
 
 ## Getting started
 
@@ -48,6 +49,25 @@ Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-bu
 
 First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) is under [Local development](#local-development).
 
+### Weekly Slack digest (personal repos)
+
+Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
+
+One-time Slack wiring:
+
+```bash
+./script/setup-weekly-open-items-digest
+```
+
+That stores `SLACK_WEBHOOK_URL` as a repository secret. The workflow reuses `RENOVATE_SYNC_PAT`. Dry-run locally:
+
+```bash
+export RENOVATE_SYNC_PAT=…   # classic: repo
+DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
+```
+
+After merge, smoke-test with **Actions → weekly-open-items-digest → Run workflow**.
+
 ## Help
 
 [GitHub Issues](https://github.com/johnsyweb/github-infra/issues). Preset and aube-lock behaviour: [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
@@ -58,7 +78,7 @@ First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) 
 
 ## Development status
 
-Maintained. Renovate membership and CI rulesets for the aube + mise fleet.
+Maintained. Renovate membership, CI rulesets for the aube + mise fleet, and the weekly personal-repo open-items Slack digest.
 
 ## Local development
 
@@ -68,6 +88,7 @@ Requires `gh`, `python3`, and a classic PAT exported as `RENOVATE_SYNC_PAT` (`re
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
+DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
 ```
 
 ### One-time: install Mend Renovate
