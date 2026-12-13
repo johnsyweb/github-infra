@@ -41,6 +41,13 @@ repos:
       - build
       - lint-test
       - lighthouse
+  QRTY:
+    checks:
+      - renovate-verify
+      - build
+      - lint-test
+      - lighthouse
+      - validate-html
   tampermonkey-parkrun:
     checks:
       - renovate-verify
