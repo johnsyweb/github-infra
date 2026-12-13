@@ -1,6 +1,6 @@
 # github-infra
 
-Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green, **default repo settings** (e.g. auto-delete head branches) across the personal account, and a **Saturday morning Slack digest** of every open pull request and issue under the personal account (GitHub’s built-in reminders only cover organisations).
+Declarative GitHub account wiring for johnsyweb. It manages **which repositories** the [Mend Renovate](https://github.com/apps/renovate) app can access, the **branch rulesets** those aube + mise repos need so dependency PRs automerge only after CI (including aube-lock) is green, **default repo settings** (e.g. auto-delete head branches) across the personal account, a **Saturday morning Slack digest** of every open pull request and issue under the personal account (GitHub’s built-in reminders only cover organisations), and a **weekly CCMenu `pipelines.json` artifact** listing active Actions workflows on each repo’s default branch.
 
 Keeps fleet membership and merge gates in git instead of the Mend UI / per-repo clicks. Shared Renovate *config* and the no-App aube-lock workflow live in [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
 
@@ -8,6 +8,7 @@ Keeps fleet membership and merge gates in git instead of the Mend UI / per-repo 
 [![sync-ci-rulesets](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml)
 [![sync-repo-settings](https://github.com/johnsyweb/github-infra/actions/workflows/sync-repo-settings.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-repo-settings.yml)
 [![weekly-open-items-digest](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml)
+[![generate-ccmenu-pipelines](https://github.com/johnsyweb/github-infra/actions/workflows/generate-ccmenu-pipelines.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/generate-ccmenu-pipelines.yml)
 
 ## Getting started
 
@@ -69,7 +70,7 @@ DRY_RUN=1 ./script/sync-repo-settings   # print planned PATCHes only
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
 
-Authentication is a **dedicated GitHub App** (Issues / Pull requests / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`. The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`).
+Authentication is a **dedicated GitHub App** (Issues / Pull requests / Actions / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`. The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`). The same App (with **Actions: Read**) powers **generate-ccmenu-pipelines**.
 
 One-time App + Slack wiring:
 
@@ -93,6 +94,19 @@ DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
 
 After merge, smoke-test with **Actions → weekly-open-items-digest → Run workflow**.
 
+### Weekly CCMenu pipelines.json
+
+Every Saturday at 09:30 Australia/Sydney (and on demand), **generate-ccmenu-pipelines** lists every **active** GitHub Actions workflow on the **default branch** of each non-archived `johnsyweb` repository and uploads a [CCMenu](https://ccmenu.org/)-compatible `pipelines.json` as a workflow artifact (90-day retention). CCMenu still polls GitHub for build status; this file is only the importable feed list.
+
+Uses the same GitHub App as the Slack digest (**Actions: Read** required). Locally:
+
+```bash
+./script/generate-ccmenu-pipelines
+PIPELINES_JSON=/tmp/pipelines.json ./script/generate-ccmenu-pipelines
+```
+
+Download the artifact from **Actions → generate-ccmenu-pipelines →** (run) **→ Artifacts**, then import into CCMenu. Smoke-test with **Actions → generate-ccmenu-pipelines → Run workflow**.
+
 ## Help
 
 [GitHub Issues](https://github.com/johnsyweb/github-infra/issues). Preset and aube-lock behaviour: [johnsyweb/renovate-config](https://github.com/johnsyweb/renovate-config).
@@ -103,7 +117,7 @@ After merge, smoke-test with **Actions → weekly-open-items-digest → Run work
 
 ## Development status
 
-Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-wide repo settings, and the weekly personal-repo open-items Slack digest.
+Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-wide repo settings, the weekly personal-repo open-items Slack digest, and the weekly CCMenu pipelines artifact.
 
 ## Local development
 
@@ -115,6 +129,7 @@ export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 ./script/sync-ci-rulesets
 ./script/sync-repo-settings
 DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest   # uses gh auth; App token only needed in CI
+./script/generate-ccmenu-pipelines                   # writes ./pipelines.json
 ```
 
 ### One-time: install Mend Renovate
@@ -166,4 +181,4 @@ Open a PR that updates `renovate/repos.yaml`, `renovate/rulesets.yaml`, and/or `
 
 ## Releasing
 
-Pushing to `main` runs **sync-renovate-repos**, **sync-ci-rulesets**, and/or **sync-repo-settings** when their paths change. **sync-repo-settings** also runs every Monday morning (Australia/Sydney). Manual runs use **Actions → … → Run workflow**.
+Pushing to `main` runs **sync-renovate-repos**, **sync-ci-rulesets**, and/or **sync-repo-settings** when their paths change. **sync-repo-settings** also runs every Monday morning (Australia/Sydney). **weekly-open-items-digest** and **generate-ccmenu-pipelines** run on Saturday morning (Australia/Sydney). Manual runs use **Actions → … → Run workflow**.

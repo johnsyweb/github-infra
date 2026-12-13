@@ -195,7 +195,8 @@ open_url "https://github.com/settings/apps/new"
 step "GitHub App name: e.g. johnsyweb-open-items-digest (must be unique on GitHub)."
 step "Homepage URL: https://github.com/johnsyweb/github-infra"
 step "Webhook: deselect Active (this app does not receive events)."
-step "Repository permissions → Issues: Read-only · Pull requests: Read-only · Metadata: Read-only."
+step "Repository permissions → Issues: Read-only · Pull requests: Read-only · Actions: Read-only · Metadata: Read-only."
+note "Actions: Read is also required by generate-ccmenu-pipelines (same App)."
 step "Where can this GitHub App be installed? → Only on this account."
 step "Create GitHub App."
 pause "App created? Press Enter."
@@ -281,5 +282,6 @@ pause "Ready? Press Enter."
 
 finish
 note "Scheduled: every Saturday 09:00 Australia/Sydney."
-note "App permissions: Issues read · Pull requests read · Metadata read."
+note "App permissions: Issues read · Pull requests read · Actions read · Metadata read."
+note "If the App already exists without Actions: Read, add it under Permissions and re-install/accept."
 
