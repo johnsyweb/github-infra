@@ -41,6 +41,8 @@ repos:
     skip: true # private; rulesets need GitHub Pro
 ```
 
+Each consumer must also define a CI job named `renovate-verify` on **non-**`renovate/**` pull requests (after lint/test/build). aube-lock only publishes that check on Renovate branches; without the CI twin, ordinary PRs never satisfy the ruleset and cannot auto-merge.
+
 Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-build` ruleset on each repo. Together with `platformAutomerge: true` in [renovate-config](https://github.com/johnsyweb/renovate-config), Renovate enables GitHub auto-merge on open PRs and GitHub merges once those required checks pass.
 
 First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) is under [Local development](#local-development).

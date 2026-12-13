@@ -1,7 +1,10 @@
 # Branch rulesets for aube + mise Renovate consumers.
 # GitHub platform automerge only waits on *required* checks — always include
-# renovate-verify so a red aube-lock cannot merge. Consumer CI job names come
-# from each repo's aube-lock `status_check_names` / workflow jobs.
+# renovate-verify so a red aube-lock cannot merge. aube-lock publishes that
+# name on renovate/** pushes; consumer CI must also publish a job with the
+# same name on non-Renovate pull requests (after its real checks), or those
+# PRs stay blocked forever. Other required names come from each repo's
+# aube-lock `status_check_names` / workflow jobs.
 #
 # Private repos without GitHub Pro cannot use repository rulesets — set skip.
 
