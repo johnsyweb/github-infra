@@ -1,0 +1,4 @@
+# Default repository settings for every non-archived repo under the account owner.
+# Applied by script/sync-repo-settings (and the sync-repo-settings workflow).
+
+delete_branch_on_merge: true
