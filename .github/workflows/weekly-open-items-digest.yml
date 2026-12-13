@@ -1,0 +1,42 @@
+name: weekly-open-items-digest
+
+on:
+  schedule:
+    # Saturday 09:00 Australia/Sydney (follows AEDT/AEST).
+    - cron: '0 9 * * 6'
+      timezone: Australia/Sydney
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.OPEN_ITEMS_DIGEST_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY }}
+          # All repositories on the user installation (not only github-infra).
+          owner: ${{ github.repository_owner }}
+          permission-issues: read
+          permission-pull-requests: read
+          permission-metadata: read
+
+      - name: Post weekly open items to Slack
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -z "${SLACK_WEBHOOK_URL}" ]; then
+            echo "::error::Set repository secret SLACK_WEBHOOK_URL (Slack Incoming Webhook)"
+            exit 1
+          fi
+          chmod +x script/weekly-open-items-digest
+          ./script/weekly-open-items-digest
