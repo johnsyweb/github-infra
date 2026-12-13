@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Build a Slack digest of open pull requests and issues across johnsyweb repos.
 # Requires: gh, curl, python3
-# Env: RENOVATE_SYNC_PAT (or GH_TOKEN) with repo scope; SLACK_WEBHOOK_URL
-#      (omit or set DIGEST_DRY_RUN=1 to print the payload instead of posting).
+# Env: GH_TOKEN — GitHub App installation token (CI) or any token that can
+#      search issues/PRs across the owner's repositories. Locally, logged-in
+#      `gh` is enough when GH_TOKEN is unset.
+#      SLACK_WEBHOOK_URL — omit or set DIGEST_DRY_RUN=1 to print only.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 owner="${GITHUB_REPOSITORY_OWNER:-johnsyweb}"
 
-if [[ -n "${RENOVATE_SYNC_PAT:-}" ]]; then
-  export GH_TOKEN="$RENOVATE_SYNC_PAT"
-elif [[ -n "${GH_TOKEN:-}" ]]; then
+if [[ -n "${GH_TOKEN:-}" ]]; then
   :
 elif [[ -n "${GITHUB_TOKEN:-}" ]]; then
   export GH_TOKEN="$GITHUB_TOKEN"
 elif ! gh auth status >/dev/null 2>&1; then
-  echo "error: set RENOVATE_SYNC_PAT (classic PAT with repo scope) or run gh auth login" >&2
+  echo "error: set GH_TOKEN (App installation token) or run gh auth login" >&2
   exit 1
 fi
 

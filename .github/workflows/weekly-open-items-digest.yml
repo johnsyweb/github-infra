@@ -16,16 +16,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.OPEN_ITEMS_DIGEST_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY }}
+          # All repositories on the user installation (not only github-infra).
+          owner: ${{ github.repository_owner }}
+          permission-issues: read
+          permission-pull-requests: read
+          permission-metadata: read
+
       - name: Post weekly open items to Slack
         env:
-          RENOVATE_SYNC_PAT: ${{ secrets.RENOVATE_SYNC_PAT }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          if [ -z "${RENOVATE_SYNC_PAT}" ]; then
-            echo "::error::Set repository secret RENOVATE_SYNC_PAT (classic PAT with repo scope)"
-            exit 1
-          fi
           if [ -z "${SLACK_WEBHOOK_URL}" ]; then
             echo "::error::Set repository secret SLACK_WEBHOOK_URL (Slack Incoming Webhook)"
             exit 1

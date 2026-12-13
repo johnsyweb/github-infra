@@ -53,16 +53,25 @@ First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) 
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
 
-One-time Slack wiring:
+Authentication is a **dedicated GitHub App** (Issues / Pull requests / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`.
+
+One-time App + Slack wiring:
 
 ```bash
 ./script/setup-weekly-open-items-digest
 ```
 
-That stores `SLACK_WEBHOOK_URL` as a repository secret. The workflow reuses `RENOVATE_SYNC_PAT`. Dry-run locally:
+That stores:
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `OPEN_ITEMS_DIGEST_APP_CLIENT_ID` | Actions variable | GitHub App client ID |
+| `OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY` | Actions secret | App private key (`.pem`) |
+| `SLACK_WEBHOOK_URL` | Actions secret | Slack Incoming Webhook |
+
+Dry-run locally (uses your logged-in `gh`):
 
 ```bash
-export RENOVATE_SYNC_PAT=…   # classic: repo
 DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
 ```
 
@@ -88,7 +97,7 @@ Requires `gh`, `python3`, and a classic PAT exported as `RENOVATE_SYNC_PAT` (`re
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
-DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
+DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest   # uses gh auth; App token only needed in CI
 ```
 
 ### One-time: install Mend Renovate

@@ -184,25 +184,74 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-TOTAL_STAGES=3
+TOTAL_STAGES=5
 REPO="${GITHUB_REPOSITORY:-johnsyweb/github-infra}"
 
 banner "Weekly open-items Slack digest"
 
-stage "Slack channel for the digest"
-say "Pick (or create) a Slack channel that should receive the Saturday morning list."
-say "A private channel such as #github-open-items works well."
-open_url "https://johnsy.slack.com/"
-step "Create the channel if it does not exist yet."
-pause "Channel ready? Press Enter."
+stage "Register the GitHub App"
+say "Create a user-owned GitHub App used only for this read-only digest."
+open_url "https://github.com/settings/apps/new"
+step "GitHub App name: e.g. johnsyweb-open-items-digest (must be unique on GitHub)."
+step "Homepage URL: https://github.com/johnsyweb/github-infra"
+step "Webhook: deselect Active (this app does not receive events)."
+step "Repository permissions → Issues: Read-only · Pull requests: Read-only · Metadata: Read-only."
+step "Where can this GitHub App be installed? → Only on this account."
+step "Create GitHub App."
+pause "App created? Press Enter."
 
-stage "Incoming Webhook URL"
-say "Create a Slack app Incoming Webhook aimed at that channel."
+stage "Install on all repositories"
+say "Install the app on your personal account so every johnsyweb repo is visible to search."
+open_url "https://github.com/settings/apps"
+step "Open the app you just created → Install App → Install."
+step "Choose All repositories (so new repos appear in the digest automatically)."
+pause "Installation complete? Press Enter."
+
+stage "Client ID and private key"
+say "Store the App credentials on ${REPO}."
+open_url "https://github.com/settings/apps"
+step "Open the app → copy Client ID (not App ID)."
+ask OPEN_ITEMS_DIGEST_APP_CLIENT_ID "Paste the Client ID:"
+write_env OPEN_ITEMS_DIGEST_APP_CLIENT_ID "$OPEN_ITEMS_DIGEST_APP_CLIENT_ID"
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+  if gh variable set OPEN_ITEMS_DIGEST_APP_CLIENT_ID -R "$REPO" --body "$OPEN_ITEMS_DIGEST_APP_CLIENT_ID" >/dev/null 2>&1; then
+    printf '  %s✓ set%s GitHub variable OPEN_ITEMS_DIGEST_APP_CLIENT_ID on %s\n' "$GREEN" "$RESET" "$REPO"
+  else
+    SKIPPED+=("GitHub variable OPEN_ITEMS_DIGEST_APP_CLIENT_ID on $REPO")
+    warn "could not set variable via gh"
+  fi
+else
+  SKIPPED+=("GitHub variable OPEN_ITEMS_DIGEST_APP_CLIENT_ID on $REPO")
+  warn "gh not ready; set the variable later"
+fi
+step "On the app page → Private keys → Generate a private key (downloads a .pem)."
+ask KEY_PATH "Path to the downloaded .pem file:"
+if [[ -f "$KEY_PATH" ]]; then
+  write_env OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY_PATH "$KEY_PATH"
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    if gh secret set OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY -R "$REPO" <"$KEY_PATH" >/dev/null 2>&1; then
+      WRITTEN_SECRET+=("OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY")
+      printf '  %s✓ set%s GitHub secret OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY on %s\n' "$GREEN" "$RESET" "$REPO"
+    else
+      SKIPPED+=("GitHub secret OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY on $REPO")
+      warn "could not set private key secret via gh"
+    fi
+  else
+    SKIPPED+=("GitHub secret OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY on $REPO")
+    warn "gh not ready; set the secret later"
+  fi
+else
+  SKIPPED+=("GitHub secret OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY (pem not found at $KEY_PATH)")
+  warn "pem not found at $KEY_PATH"
+fi
+
+stage "Slack Incoming Webhook"
+say "Pick (or create) a channel, then create a webhook aimed at it."
+open_url "https://johnsy.slack.com/"
+step "Create a channel if needed (e.g. #github-open-items)."
 open_url "https://api.slack.com/apps"
-step "Create a new app (From scratch), or open an existing app you own."
-step "Name it e.g. github-open-items · pick the johnsy workspace."
-step "Incoming Webhooks → On → Add New Webhook to Workspace."
-step "Choose the channel from the previous stage → Allow."
+step "Create a Slack app (From scratch) or open one you own · johnsy workspace."
+step "Incoming Webhooks → On → Add New Webhook to Workspace → choose the channel."
 step "Copy the Webhook URL (starts https://hooks.slack.com/services/)."
 ask_secret SLACK_WEBHOOK_URL "Paste the Incoming Webhook URL:"
 write_env SLACK_WEBHOOK_URL "$SLACK_WEBHOOK_URL"
@@ -219,17 +268,18 @@ else
   warn "gh not ready; set the secret later"
 fi
 
-stage "Confirm PAT + smoke test"
-say "The digest reuses RENOVATE_SYNC_PAT (classic PAT, repo scope) already used by this repo."
-step "Confirm https://github.com/${REPO}/settings/secrets/actions lists RENOVATE_SYNC_PAT."
-open_url "https://github.com/${REPO}/settings/secrets/actions"
-pause "Secret present? Press Enter."
-say "Optional local dry run (prints the message, does not post):"
-note "  DIGEST_DRY_RUN=1 RENOVATE_SYNC_PAT=… ./script/weekly-open-items-digest"
-say "After this branch is on main, trigger a real post with:"
+stage "Smoke test"
+say "Local dry run still uses your logged-in gh (no App token needed locally):"
+note "  DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest"
+say "After this branch is on main, post for real with:"
 note "  gh workflow run weekly-open-items-digest -R $REPO"
-pause "Setup notes noted? Press Enter."
+open_url "https://github.com/${REPO}/settings/secrets/actions"
+step "Confirm OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY and SLACK_WEBHOOK_URL are listed."
+open_url "https://github.com/${REPO}/settings/variables/actions"
+step "Confirm OPEN_ITEMS_DIGEST_APP_CLIENT_ID is listed."
+pause "Ready? Press Enter."
 
 finish
 note "Scheduled: every Saturday 09:00 Australia/Sydney."
+note "App permissions: Issues read · Pull requests read · Metadata read."
 
