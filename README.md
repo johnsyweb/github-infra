@@ -126,9 +126,10 @@ Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-
 
 ## Local development
 
-Requires `gh`, `python3`, and a classic PAT exported as `RENOVATE_SYNC_PAT` (`repo` + `read:user`):
+Requires `gh`, `python3`, PyYAML (`pip install -r requirements.txt`), and a classic PAT exported as `RENOVATE_SYNC_PAT` (`repo` + `read:user`):
 
 ```bash
+pip install -r requirements.txt
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 python3 script/test_ci_rulesets.py
 ./script/sync-renovate-repos
