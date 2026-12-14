@@ -6,6 +6,7 @@ on:
     paths:
       - 'renovate/rulesets.yaml'
       - 'script/sync-ci-rulesets'
+      - 'script/ci_rulesets.py'
       - '.github/workflows/sync-ci-rulesets.yml'
   workflow_dispatch:
 
