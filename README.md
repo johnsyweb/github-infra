@@ -36,6 +36,9 @@ Edit [`renovate/rulesets.yaml`](renovate/rulesets.yaml) so each public fleet rep
 ```yaml
 ruleset_name: require-ci-clean-build
 target_branch: main
+bypass_actors:
+  - actor_type: DeployKey
+    bypass_mode: always
 repos:
   crashcourse:
     checks:
@@ -46,6 +49,8 @@ repos:
 ```
 
 Each consumer must also define a CI job named `renovate-verify` on **non-**`renovate/**` pull requests (after lint/test/build). aube-lock only publishes that check on Renovate branches; without the CI twin, ordinary PRs never satisfy the ruleset and cannot auto-merge.
+
+`github-actions[bot]` / `GITHUB_TOKEN` cannot bypass this ruleset on a user-owned account (GitHub returns HTTP 422). Write **deploy keys** can: semantic-release pushes changelog commits to `main` over SSH. Keep a single write key titled `semantic-release` (secret `RELEASE_DEPLOY_KEY`); every write key inherits the bypass. If `bypass_actors` is omitted from the YAML, sync still applies that DeployKey bypass so a later run cannot wipe it back to an empty list.
 
 Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-build` ruleset on each repo. Together with `platformAutomerge: true` in [renovate-config](https://github.com/johnsyweb/renovate-config), Renovate enables GitHub auto-merge on open PRs and GitHub merges once those required checks pass.
 
@@ -125,6 +130,7 @@ Requires `gh`, `python3`, and a classic PAT exported as `RENOVATE_SYNC_PAT` (`re
 
 ```bash
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
+python3 script/test_ci_rulesets.py
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
 ./script/sync-repo-settings
