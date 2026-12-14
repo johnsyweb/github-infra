@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sync require-ci-clean-build rulesets from renovate/rulesets.yaml.
-# Requires: gh, python3, and a token with admin on each public repo
-# (RENOVATE_SYNC_PAT classic PAT with repo is enough for johnsyweb-owned repos).
+# Requires: gh, python3, PyYAML (pip install -r requirements.txt), and a token
+# with admin on each public repo (RENOVATE_SYNC_PAT classic PAT with repo is
+# enough for johnsyweb-owned repos).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
