@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 DEFAULT_BYPASS_ACTORS: list[dict[str, Any]] = [
     {
         "actor_id": None,
@@ -15,110 +17,36 @@ DEFAULT_BYPASS_ACTORS: list[dict[str, Any]] = [
 
 
 def parse_rulesets(path: Path) -> dict[str, Any]:
-    ruleset_name = "require-ci-clean-build"
-    target_branch = "main"
+    raw = yaml.safe_load(path.read_text()) or {}
+    bypass = raw.get("bypass_actors")
+    repos_raw = raw.get("repos") or {}
+
     repos: dict[str, Any] = {}
-    current_repo: str | None = None
-    in_checks = False
-    section: str | None = None
-    bypass_actors: list[dict[str, Any]] | None = None
-    current_bypass: dict[str, Any] | None = None
-
-    for raw in path.read_text().splitlines():
-        line = raw.split("#", 1)[0].rstrip()
-        if not line.strip():
-            continue
-        stripped = line.strip()
-        indent = len(line) - len(line.lstrip(" "))
-
-        if stripped.startswith("ruleset_name:"):
-            ruleset_name = stripped.split(":", 1)[1].strip().strip("'\"")
-            section = None
-            current_repo = None
-            in_checks = False
-            current_bypass = None
-            continue
-        if stripped.startswith("target_branch:"):
-            target_branch = stripped.split(":", 1)[1].strip().strip("'\"")
-            section = None
-            current_repo = None
-            in_checks = False
-            current_bypass = None
-            continue
-        if stripped == "bypass_actors:":
-            section = "bypass_actors"
-            bypass_actors = []
-            current_bypass = None
-            current_repo = None
-            in_checks = False
-            continue
-        if stripped == "repos:":
-            section = "repos"
-            current_repo = None
-            in_checks = False
-            current_bypass = None
-            continue
-
-        if section == "bypass_actors":
-            if indent == 2 and stripped.startswith("- "):
-                current_bypass = _parse_bypass_item(stripped[2:].strip())
-                bypass_actors.append(current_bypass)
-                continue
-            if current_bypass is not None and indent >= 4 and ":" in stripped:
-                key, value = stripped.split(":", 1)
-                current_bypass[key.strip()] = _scalar(value)
-                continue
-            section = None
-            current_bypass = None
-
-        if section != "repos":
-            continue
-
-        if indent == 2 and stripped.endswith(":"):
-            current_repo = stripped[:-1].strip()
-            repos[current_repo] = {"checks": [], "skip": False}
-            in_checks = False
-            continue
-        if current_repo is None:
-            continue
-        if stripped.startswith("skip:"):
-            value = stripped.split(":", 1)[1].strip().lower()
-            repos[current_repo]["skip"] = value in {"true", "yes", "1"}
-            in_checks = False
-            continue
-        if stripped == "checks:":
-            in_checks = True
-            continue
-        if in_checks and stripped.startswith("- "):
-            repos[current_repo]["checks"].append(stripped[2:].strip().strip("'\""))
-            continue
-        in_checks = False
+    for name, cfg in repos_raw.items():
+        cfg = cfg or {}
+        repos[name] = {
+            "checks": list(cfg.get("checks") or []),
+            "skip": bool(cfg.get("skip", False)),
+        }
 
     return {
-        "ruleset_name": ruleset_name,
-        "target_branch": target_branch,
+        "ruleset_name": raw.get("ruleset_name") or "require-ci-clean-build",
+        "target_branch": raw.get("target_branch") or "main",
         "bypass_actors": (
-            DEFAULT_BYPASS_ACTORS if bypass_actors is None else bypass_actors
+            [dict(actor) for actor in DEFAULT_BYPASS_ACTORS]
+            if bypass is None
+            else [_normalise_bypass_actor(actor) for actor in bypass]
         ),
         "repos": repos,
     }
 
 
-def _scalar(raw: str) -> Any:
-    value = raw.strip().strip("'\"")
-    if value.lower() in {"", "null", "~"}:
-        return None
-    if value.isdigit():
-        return int(value)
-    return value
-
-
-def _parse_bypass_item(item: str) -> dict[str, Any]:
-    actor: dict[str, Any] = {"actor_id": None, "bypass_mode": "always"}
-    if ":" in item:
-        key, value = item.split(":", 1)
-        actor[key.strip()] = _scalar(value)
-    return actor
+def _normalise_bypass_actor(actor: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "actor_id": actor.get("actor_id"),
+        "actor_type": actor["actor_type"],
+        "bypass_mode": actor.get("bypass_mode", "always"),
+    }
 
 
 def ruleset_body(plan: dict[str, Any], checks: list[str]) -> dict[str, Any]:
