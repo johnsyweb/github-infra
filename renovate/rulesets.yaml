@@ -10,6 +10,11 @@
 
 ruleset_name: require-ci-clean-build
 target_branch: main
+# github-actions[bot] cannot bypass rulesets on a user-owned repo (API 422).
+# Write deploy keys can; semantic-release pushes changelog commits over SSH.
+bypass_actors:
+  - actor_type: DeployKey
+    bypass_mode: always
 
 repos:
   agent-skills:
