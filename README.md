@@ -48,7 +48,9 @@ repos:
     skip: true # private; rulesets need GitHub Pro
 ```
 
-Each consumer must also define a CI job named `renovate-verify` on **non-**`renovate/**` pull requests (after lint/test/build). aube-lock only publishes that check on Renovate branches; without the CI twin, ordinary PRs never satisfy the ruleset and cannot auto-merge.
+Repos with no aube lockfile (for example pure Python) set `aube_lock: false` and omit `renovate-verify`; they still need at least one required check, otherwise auto-merge would merge immediately.
+
+Each aube consumer must also define a CI job named `renovate-verify` on **non-**`renovate/**` pull requests (after lint/test/build). aube-lock only publishes that check on Renovate branches; without the CI twin, ordinary PRs never satisfy the ruleset and cannot auto-merge.
 
 `github-actions[bot]` / `GITHUB_TOKEN` cannot bypass this ruleset on a user-owned account (GitHub returns HTTP 422). Write **deploy keys** can: semantic-release pushes changelog commits to `main` over SSH. Keep a single write key titled `semantic-release` (secret `RELEASE_DEPLOY_KEY`); every write key inherits the bypass. If `bypass_actors` is omitted from the YAML, sync still applies that DeployKey bypass so a later run cannot wipe it back to an empty list.
 

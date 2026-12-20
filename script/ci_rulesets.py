@@ -27,6 +27,7 @@ def parse_rulesets(path: Path) -> dict[str, Any]:
         repos[name] = {
             "checks": list(cfg.get("checks") or []),
             "skip": bool(cfg.get("skip", False)),
+            "aube_lock": bool(cfg.get("aube_lock", True)),
         }
 
     return {
@@ -39,6 +40,11 @@ def parse_rulesets(path: Path) -> dict[str, Any]:
         ),
         "repos": repos,
     }
+
+
+def missing_verify_gate(cfg: dict[str, Any]) -> bool:
+    """True when an aube-lock repo omits the renovate-verify required check."""
+    return cfg["aube_lock"] and "renovate-verify" not in cfg["checks"]
 
 
 def _normalise_bypass_actor(actor: dict[str, Any]) -> dict[str, Any]:

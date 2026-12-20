@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ci_rulesets import parse_rulesets, ruleset_body
+from ci_rulesets import missing_verify_gate, parse_rulesets, ruleset_body
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FLEET_YAML = REPO_ROOT / "renovate" / "rulesets.yaml"
@@ -94,6 +94,26 @@ class RulesetBodyTests(unittest.TestCase):
             ],
             ["renovate-verify", "build", "lint-test", "lighthouse"],
         )
+
+    def test_aube_repo_without_renovate_verify_is_flagged(self) -> None:
+        cfg = {"checks": ["build"], "skip": False, "aube_lock": True}
+        self.assertTrue(missing_verify_gate(cfg))
+
+    def test_aube_repo_with_renovate_verify_is_accepted(self) -> None:
+        cfg = {"checks": ["renovate-verify", "build"], "skip": False, "aube_lock": True}
+        self.assertFalse(missing_verify_gate(cfg))
+
+    def test_non_aube_repo_may_omit_renovate_verify(self) -> None:
+        plan = parse_rulesets(FLEET_YAML)
+        cfg = plan["repos"]["python_sparse_list"]
+        self.assertEqual(cfg["checks"], ["ci"])
+        self.assertFalse(missing_verify_gate(cfg))
+
+    def test_every_fleet_repo_passes_the_gate_rule(self) -> None:
+        plan = parse_rulesets(FLEET_YAML)
+        for name, cfg in plan["repos"].items():
+            if not cfg["skip"]:
+                self.assertFalse(missing_verify_gate(cfg), name)
 
 
 if __name__ == "__main__":
