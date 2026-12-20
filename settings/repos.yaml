@@ -1,4 +1,9 @@
 # Default repository settings for every non-archived repo under the account owner.
 # Applied by script/sync-repo-settings (and the sync-repo-settings workflow).
+# Keys are GitHub REST repository fields.
 
 delete_branch_on_merge: true
+# Always suggest "Update branch" when the base branch has moved on.
+allow_update_branch: true
+# Let Renovate (and humans) enable auto-merge once required checks pass.
+allow_auto_merge: true

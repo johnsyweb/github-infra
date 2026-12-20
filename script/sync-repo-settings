@@ -30,107 +30,122 @@ export REPO_SETTINGS_OWNER="$owner"
 export REPO_SETTINGS_DRY_RUN="${DRY_RUN:-0}"
 
 python3 <<'PY'
+from __future__ import annotations
+
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+# Every key in settings/repos.yaml is also the REST field name on repos/{owner}/{repo}.
+MANAGED_SETTINGS = (
+    "delete_branch_on_merge",
+    "allow_update_branch",
+    "allow_auto_merge",
+)
+TRUE_VALUES = {"true", "yes", "1"}
+FALSE_VALUES = {"false", "no", "0"}
 
-def parse_settings(path: Path) -> dict:
-    delete_branch_on_merge = None
+
+def parse_bool(key: str, value: str) -> bool:
+    lowered = value.strip().lower()
+    if lowered in TRUE_VALUES:
+        return True
+    if lowered in FALSE_VALUES:
+        return False
+    raise SystemExit(f"error: {key} must be true/false, got {value!r}")
+
+
+def parse_settings(path: Path) -> dict[str, bool]:
+    desired: dict[str, bool] = {}
     for raw in path.read_text().splitlines():
         line = raw.split("#", 1)[0].rstrip()
-        if not line.strip():
+        if not line.strip() or ":" not in line:
             continue
-        if line.startswith("delete_branch_on_merge:"):
-            value = line.split(":", 1)[1].strip().lower()
-            if value in {"true", "yes", "1"}:
-                delete_branch_on_merge = True
-            elif value in {"false", "no", "0"}:
-                delete_branch_on_merge = False
-            else:
-                raise SystemExit(
-                    f"error: delete_branch_on_merge must be true/false, got {value!r}"
-                )
-    if delete_branch_on_merge is None:
-        raise SystemExit("error: set delete_branch_on_merge in settings/repos.yaml")
-    return {"delete_branch_on_merge": delete_branch_on_merge}
+        key, value = line.split(":", 1)
+        key = key.strip()
+        if key in MANAGED_SETTINGS:
+            desired[key] = parse_bool(key, value)
+    missing = [key for key in MANAGED_SETTINGS if key not in desired]
+    if missing:
+        raise SystemExit(f"error: set {', '.join(missing)} in {path}")
+    return desired
 
 
-def gh_json(args: list[str]):
+def run_gh(args: list[str], payload: dict | None = None):
     result = subprocess.run(
         ["gh", *args],
         check=True,
         capture_output=True,
         text=True,
+        input=json.dumps(payload) if payload is not None else None,
     )
     return json.loads(result.stdout) if result.stdout.strip() else None
 
 
-def gh_api(method, path, fields=None):
-    args = ["api", "-X", method, path]
-    if fields:
-        args.append("--input")
-        args.append("-")
-        result = subprocess.run(
-            ["gh", *args],
-            check=True,
-            capture_output=True,
-            text=True,
-            input=json.dumps(fields),
-        )
-    else:
-        result = subprocess.run(
-            ["gh", *args],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    return json.loads(result.stdout) if result.stdout.strip() else None
+def list_active_repos(owner: str) -> list[str]:
+    repos = run_gh(
+        ["repo", "list", owner, "--limit", "1000", "--json", "name,isArchived"]
+    )
+    names = [repo["name"] for repo in repos if not repo.get("isArchived")]
+    return sorted(names, key=str.lower)
+
+
+def current_settings(full_name: str) -> dict[str, bool]:
+    repo = run_gh(["api", f"repos/{full_name}"])
+    return {key: bool(repo.get(key)) for key in MANAGED_SETTINGS}
+
+
+def differences(current: dict[str, bool], desired: dict[str, bool]) -> dict[str, bool]:
+    return {key: want for key, want in desired.items() if current[key] != want}
+
+
+def describe(changes: dict[str, bool], current: dict[str, bool]) -> str:
+    return ", ".join(f"{key}={want} (was {current[key]})" for key, want in changes.items())
+
+
+def apply_changes(full_name: str, changes: dict[str, bool]) -> dict[str, bool]:
+    repo = run_gh(["api", "-X", "PATCH", f"repos/{full_name}", "--input", "-"], changes)
+    return {key: bool(repo.get(key)) for key in changes}
+
+
+def silently_ignored(changes: dict[str, bool], applied: dict[str, bool]) -> list[str]:
+    return [key for key, want in changes.items() if applied[key] != want]
 
 
 owner = os.environ["REPO_SETTINGS_OWNER"]
 dry_run = os.environ.get("REPO_SETTINGS_DRY_RUN", "0") == "1"
 desired = parse_settings(Path(os.environ["REPO_SETTINGS_CONFIG"]))
 
-repos = gh_json(
-    [
-        "repo",
-        "list",
-        owner,
-        "--limit",
-        "1000",
-        "--json",
-        "name,isArchived,deleteBranchOnMerge",
-    ]
-)
-active = [r for r in repos if not r.get("isArchived")]
-print(f"Checking {len(active)} non-archived repositories under {owner}…")
+names = list_active_repos(owner)
+print(f"Checking {len(names)} non-archived repositories under {owner}…")
 
 updated = 0
 unchanged = 0
-for repo in sorted(active, key=lambda r: r["name"].lower()):
-    name = repo["name"]
-    current = bool(repo.get("deleteBranchOnMerge"))
-    want = bool(desired["delete_branch_on_merge"])
-    if current == want:
+failures: list[str] = []
+for name in names:
+    full_name = f"{owner}/{name}"
+    current = current_settings(full_name)
+    changes = differences(current, desired)
+    if not changes:
         unchanged += 1
         continue
-    full = f"{owner}/{name}"
     if dry_run:
-        print(f"would set delete_branch_on_merge={want} on {full} (was {current})")
+        print(f"would set {describe(changes, current)} on {full_name}")
         updated += 1
         continue
-    gh_api(
-        "PATCH",
-        f"repos/{full}",
-        {"delete_branch_on_merge": want},
-    )
-    print(f"set delete_branch_on_merge={want} on {full}")
+    applied = apply_changes(full_name, changes)
+    ignored = silently_ignored(changes, applied)
+    if ignored:
+        failures.append(f"{full_name}: GitHub ignored {', '.join(ignored)}")
+        continue
+    print(f"set {describe(changes, current)} on {full_name}")
     updated += 1
 
-print(f"done: {updated} updated, {unchanged} already correct")
-if dry_run and updated:
-    sys.exit(0)
+print(f"done: {updated} updated, {unchanged} already correct, {len(failures)} not applied")
+for failure in failures:
+    print(f"warning: {failure}", file=sys.stderr)
+if failures:
+    sys.exit(1)
 PY

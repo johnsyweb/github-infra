@@ -62,7 +62,11 @@ First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) 
 
 ```yaml
 delete_branch_on_merge: true
+allow_update_branch: true   # always suggest "Update branch" when the base has moved on
+allow_auto_merge: true      # lets Renovate enable GitHub auto-merge on PRs
 ```
+
+`allow_auto_merge` is what [renovate-config](https://github.com/johnsyweb/renovate-config)’s `platformAutomerge: true` relies on, so it must be on for every repo Renovate manages. If GitHub silently ignores a setting (for example auto-merge on a private repo without a plan that supports it), the sync prints a warning and exits non-zero.
 
 Edit the file and merge (or run **sync-repo-settings**). Locally:
 
