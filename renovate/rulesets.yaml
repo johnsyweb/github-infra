@@ -25,6 +25,12 @@ repos:
     checks:
       - renovate-verify
       - build
+  countdown:
+    checks:
+      - renovate-verify
+      - build
+      - lint-test
+      - lighthouse
   crashcourse:
     checks:
       - renovate-verify
