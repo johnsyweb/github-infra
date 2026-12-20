@@ -67,6 +67,11 @@ repos:
       - build
       - lint-test
       - lighthouse
+  python_sparse_list:
+    # Pure Python, no aube-lock workflow, so no renovate-verify. ci aggregates
+    # the Python version matrix, whose job names change monthly.
+    checks:
+      - ci
   QRTY:
     checks:
       - renovate-verify
