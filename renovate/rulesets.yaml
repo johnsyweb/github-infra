@@ -42,6 +42,24 @@ repos:
     checks:
       - renovate-verify
       - build
+  finish-funnel:
+    # sync-userscript pushes to main over SSH with the write deploy key.
+    checks:
+      - renovate-verify
+      - lint
+      - typecheck
+      - format-check
+      - test
+      - build
+  foretoken:
+    # The release job pushes to main over SSH with the write deploy key.
+    checks:
+      - renovate-verify
+      - lint
+      - type-check
+      - format-check
+      - test
+      - build
   johnsyweb.github.io:
     checks:
       - renovate-verify
