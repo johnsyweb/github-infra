@@ -6,6 +6,9 @@
 # PRs stay blocked forever. Other required names come from each repo's
 # aube-lock `status_check_names` / workflow jobs.
 #
+# Repos without an aube lockfile set `aube_lock: false` and omit renovate-verify;
+# they must still list at least one required check.
+#
 # Private repos without GitHub Pro cannot use repository rulesets — set skip.
 
 ruleset_name: require-ci-clean-build
@@ -68,8 +71,9 @@ repos:
       - lint-test
       - lighthouse
   python_sparse_list:
-    # Pure Python, no aube-lock workflow, so no renovate-verify. ci aggregates
-    # the Python version matrix, whose job names change monthly.
+    # Pure Python with no aube-lock workflow, so there is no renovate-verify.
+    # ci aggregates the Python version matrix, whose job names change monthly.
+    aube_lock: false
     checks:
       - ci
   QRTY:

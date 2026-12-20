@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path("script").resolve()))
-from ci_rulesets import parse_rulesets, ruleset_body
+from ci_rulesets import missing_verify_gate, parse_rulesets, ruleset_body
 
 
 def gh_api(args, input_data=None):
@@ -67,7 +67,7 @@ for name, cfg in sorted(repos.items()):
     if not checks:
         print(f"error: {name} has no checks and is not skipped", file=sys.stderr)
         sys.exit(1)
-    if "renovate-verify" not in checks:
+    if missing_verify_gate(cfg):
         print(
             f"error: {name} must include renovate-verify (aube-lock gate)",
             file=sys.stderr,
