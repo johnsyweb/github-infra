@@ -39,6 +39,12 @@ repos:
     checks:
       - renovate-verify
       - build
+  johnsyweb.github.io:
+    checks:
+      - renovate-verify
+      - test
+      - validate-html
+      - validate-seo
   myki:
     checks:
       - renovate-verify
