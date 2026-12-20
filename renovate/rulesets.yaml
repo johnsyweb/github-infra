@@ -52,6 +52,11 @@ repos:
       - lint-test
   parkrun-by-lga:
     skip: true # private; rulesets need GitHub Pro
+  parkrun-by-public-transport:
+    checks:
+      - renovate-verify
+      - check
+      - build
   progression:
     checks:
       - renovate-verify
