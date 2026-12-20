@@ -92,8 +92,11 @@ def list_active_repos(owner: str) -> list[str]:
     return sorted(names, key=str.lower)
 
 
-def current_settings(full_name: str) -> dict[str, bool]:
-    repo = run_gh(["api", f"repos/{full_name}"])
+def fetch_repo(full_name: str) -> dict:
+    return run_gh(["api", f"repos/{full_name}"])
+
+
+def current_settings(repo: dict) -> dict[str, bool]:
     return {key: bool(repo.get(key)) for key in MANAGED_SETTINGS}
 
 
@@ -123,10 +126,12 @@ print(f"Checking {len(names)} non-archived repositories under {owner}…")
 
 updated = 0
 unchanged = 0
+skipped = 0
 failures: list[str] = []
 for name in names:
     full_name = f"{owner}/{name}"
-    current = current_settings(full_name)
+    repo = fetch_repo(full_name)
+    current = current_settings(repo)
     changes = differences(current, desired)
     if not changes:
         unchanged += 1
@@ -137,13 +142,21 @@ for name in names:
         continue
     applied = apply_changes(full_name, changes)
     ignored = silently_ignored(changes, applied)
+    if ignored and repo.get("private"):
+        # Private repos on a free plan cannot use auto-merge; GitHub ignores it.
+        print(f"skipped {', '.join(ignored)} on private repo {full_name} (not supported on this plan)")
+        skipped += 1
+        continue
     if ignored:
         failures.append(f"{full_name}: GitHub ignored {', '.join(ignored)}")
         continue
     print(f"set {describe(changes, current)} on {full_name}")
     updated += 1
 
-print(f"done: {updated} updated, {unchanged} already correct, {len(failures)} not applied")
+print(
+    f"done: {updated} updated, {unchanged} already correct, "
+    f"{skipped} unsupported on private repos, {len(failures)} not applied"
+)
 for failure in failures:
     print(f"warning: {failure}", file=sys.stderr)
 if failures:

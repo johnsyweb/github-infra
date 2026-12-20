@@ -66,7 +66,7 @@ allow_update_branch: true   # always suggest "Update branch" when the base has m
 allow_auto_merge: true      # lets Renovate enable GitHub auto-merge on PRs
 ```
 
-`allow_auto_merge` is what [renovate-config](https://github.com/johnsyweb/renovate-config)’s `platformAutomerge: true` relies on, so it must be on for every repo Renovate manages. If GitHub silently ignores a setting (for example auto-merge on a private repo without a plan that supports it), the sync prints a warning and exits non-zero.
+`allow_auto_merge` is what [renovate-config](https://github.com/johnsyweb/renovate-config)’s `platformAutomerge: true` relies on, so it must be on for every repo Renovate manages. If GitHub silently ignores a setting on a public repo, the sync prints a warning and exits non-zero. On a private repo that is expected (auto-merge needs a paid plan for private repos), so it is reported as skipped and does not fail the run.
 
 Edit the file and merge (or run **sync-repo-settings**). Locally:
 
