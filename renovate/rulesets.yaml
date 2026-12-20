@@ -50,6 +50,10 @@ repos:
       - renovate-verify
       - build
       - lint-test
+  nominmaxable:
+    checks:
+      - renovate-verify
+      - ci
   parkrun-by-lga:
     skip: true # private; rulesets need GitHub Pro
   parkrun-by-public-transport:
