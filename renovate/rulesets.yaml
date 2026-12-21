@@ -66,6 +66,12 @@ repos:
       - test
       - validate-html
       - validate-seo
+  glyptodont:
+    # A Ruby gem with no aube-lock workflow, so there is no renovate-verify.
+    # ci aggregates the Ruby version matrix, whose job names change weekly.
+    aube_lock: false
+    checks:
+      - ci
   myki:
     checks:
       - renovate-verify
