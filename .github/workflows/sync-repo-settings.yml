@@ -10,6 +10,7 @@ on:
     paths:
       - 'settings/repos.yaml'
       - 'script/sync-repo-settings'
+      - 'script/repo_settings.py'
       - '.github/workflows/sync-repo-settings.yml'
   workflow_dispatch:
 
