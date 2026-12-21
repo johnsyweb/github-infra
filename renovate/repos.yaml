@@ -22,4 +22,5 @@ repos:
   - progression
   - python_sparse_list
   - QRTY
+  - speedtest-analysis
   - tampermonkey-parkrun
