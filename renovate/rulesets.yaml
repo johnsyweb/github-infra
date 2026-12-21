@@ -38,6 +38,11 @@ repos:
     checks:
       - renovate-verify
       - build
+  dedistracter:
+    # The release job pushes to main over SSH with the write deploy key.
+    checks:
+      - renovate-verify
+      - ci
   eventuate:
     checks:
       - renovate-verify
