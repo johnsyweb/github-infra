@@ -70,7 +70,7 @@ allow_auto_merge: true      # lets Renovate enable GitHub auto-merge on PRs
 
 `allow_auto_merge` is what [renovate-config](https://github.com/johnsyweb/renovate-config)’s `platformAutomerge: true` relies on, so it must be on for every repo Renovate manages. If GitHub silently ignores a setting on a public repo, the sync prints a warning and exits non-zero. On a private repo that is expected (auto-merge needs a paid plan for private repos), so it is reported as skipped and does not fail the run.
 
-Edit the file and merge (or run **sync-repo-settings**). Locally:
+Edit the file and merge (or run **sync-repo-settings**). The logic lives in [`script/repo_settings.py`](script/repo_settings.py), with tests in `script/test_repo_settings.py`; `script/sync-repo-settings` only resolves the token. Locally:
 
 ```bash
 ./script/sync-repo-settings
@@ -137,7 +137,7 @@ Requires `gh`, `python3`, PyYAML (`pip install -r requirements.txt`), and a clas
 ```bash
 pip install -r requirements.txt
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
-python3 script/test_ci_rulesets.py
+python3 -m unittest discover -s script -p 'test_*.py'
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
 ./script/sync-repo-settings
