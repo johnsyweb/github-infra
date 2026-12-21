@@ -12,6 +12,7 @@ repos:
   - eventuate
   - finish-funnel
   - foretoken
+  - glyptodont
   - johnsyweb.github.io
   - myki
   - nominmaxable
