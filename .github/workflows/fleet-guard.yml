@@ -1,0 +1,44 @@
+name: fleet-guard
+
+on:
+  schedule:
+    # Catch workflow drift in fleet repos (Monday 09:00 Australia/Sydney).
+    - cron: '0 9 * * 1'
+      timezone: Australia/Sydney
+  pull_request:
+    paths:
+      - 'renovate/**'
+      - 'requirements.txt'
+      - 'script/fleet_guard.py'
+      - 'script/ci_rulesets.py'
+      - '.github/workflows/fleet-guard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.OPEN_ITEMS_DIGEST_APP_CLIENT_ID }}
+          private-key: ${{ secrets.OPEN_ITEMS_DIGEST_APP_PRIVATE_KEY }}
+          # All repositories on the user installation (not only github-infra).
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-metadata: read
+
+      - name: Check fleet workflows against the merge gates
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: python3 script/fleet_guard.py
