@@ -8,6 +8,7 @@ Keeps fleet membership and merge gates in git instead of the Mend UI / per-repo 
 [![sync-ci-rulesets](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-ci-rulesets.yml)
 [![sync-repo-settings](https://github.com/johnsyweb/github-infra/actions/workflows/sync-repo-settings.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/sync-repo-settings.yml)
 [![weekly-open-items-digest](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/weekly-open-items-digest.yml)
+[![fleet-guard](https://github.com/johnsyweb/github-infra/actions/workflows/fleet-guard.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/fleet-guard.yml)
 [![generate-ccmenu-pipelines](https://github.com/johnsyweb/github-infra/actions/workflows/generate-ccmenu-pipelines.yml/badge.svg)](https://github.com/johnsyweb/github-infra/actions/workflows/generate-ccmenu-pipelines.yml)
 
 ## Getting started
@@ -56,6 +57,17 @@ Each aube consumer must also define a CI job named `renovate-verify` on **non-**
 
 Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-build` ruleset on each repo. Together with `platformAutomerge: true` in [renovate-config](https://github.com/johnsyweb/renovate-config), Renovate enables GitHub auto-merge on open PRs and GitHub merges once those required checks pass.
 
+### Fleet guard (workflow drift)
+
+GitHub treats a *skipped* required check as passing, so auto-merge can fire before aube-lock finishes if a required job does not run on Renovate pull requests. **fleet-guard** reads each fleet repo’s workflows (Mondays 09:00 Australia/Sydney, and on pull requests that touch `renovate/`) and fails when:
+
+- `skipped-on-renovate`: a required job, or a job it `needs`, has an `if:` that mentions Renovate (only the `renovate-verify` twin may).
+- `unpublished-check`: a required check is neither a job nor an aube-lock `status_check_names` entry.
+- `missing-verify-twin`: an aube repo has no `renovate-verify` job for ordinary pull requests.
+- `unprotected` / `public-repo-skipped`: a repo in `renovate/repos.yaml` has no ruleset entry, or is public but marked `skip`.
+
+It only reads, using the same GitHub App as the digest (**Contents: Read** and **Metadata: Read**), never `RENOVATE_SYNC_PAT`. Locally: `python3 script/fleet_guard.py` (uses your `gh` login). It cannot follow reusable workflows or computed job names; matrix names (`${{ … }}`) match any value.
+
 First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) is under [Local development](#local-development).
 
 ### Default repository settings
@@ -81,7 +93,7 @@ DRY_RUN=1 ./script/sync-repo-settings   # print planned PATCHes only
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
 
-Authentication is a **dedicated GitHub App** (Issues / Pull requests / Actions / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`. The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`). The same App (with **Actions: Read**) powers **generate-ccmenu-pipelines**.
+Authentication is a **dedicated GitHub App** (Issues / Pull requests / Actions / Contents / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`. The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`). The same App (with **Actions: Read**) powers **generate-ccmenu-pipelines**.
 
 One-time App + Slack wiring:
 
@@ -128,7 +140,7 @@ Download the artifact from **Actions → generate-ccmenu-pipelines →** (run) *
 
 ## Development status
 
-Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-wide repo settings, the weekly personal-repo open-items Slack digest, and the weekly CCMenu pipelines artifact.
+Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-wide repo settings, a weekly guard that fleet workflows honour those gates, the weekly personal-repo open-items Slack digest, and the weekly CCMenu pipelines artifact.
 
 ## Local development
 
@@ -138,6 +150,7 @@ Requires `gh`, `python3`, PyYAML (`pip install -r requirements.txt`), and a clas
 pip install -r requirements.txt
 export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
 python3 -m unittest discover -s script -p 'test_*.py'
+python3 script/fleet_guard.py
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
 ./script/sync-repo-settings
@@ -194,4 +207,4 @@ Open a PR that updates `renovate/repos.yaml`, `renovate/rulesets.yaml`, and/or `
 
 ## Releasing
 
-Pushing to `main` runs **sync-renovate-repos**, **sync-ci-rulesets**, and/or **sync-repo-settings** when their paths change. **sync-repo-settings** also runs every Monday morning (Australia/Sydney). **weekly-open-items-digest** and **generate-ccmenu-pipelines** run on Saturday morning (Australia/Sydney). Manual runs use **Actions → … → Run workflow**.
+**fleet-guard** runs every Monday morning (Australia/Sydney) and on pull requests that change `renovate/`. Pushing to `main` runs **sync-renovate-repos**, **sync-ci-rulesets**, and/or **sync-repo-settings** when their paths change. **sync-repo-settings** also runs every Monday morning (Australia/Sydney). **weekly-open-items-digest** and **generate-ccmenu-pipelines** run on Saturday morning (Australia/Sydney). Manual runs use **Actions → … → Run workflow**.

@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""The fleet guard must catch the merge-gate gaps found in the fleet."""
+
+import contextlib
+import io
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import fleet_guard
+from fleet_guard import (
+    MISSING_TWIN,
+    PUBLIC_SKIP,
+    SKIPPED_ON_RENOVATE,
+    UNPROTECTED,
+    UNPUBLISHED_CHECK,
+    Finding,
+    check_fleet,
+    check_repo,
+    name_pattern,
+    parse_jobs,
+    summary,
+)
+
+AUBE_CONFIG = {"checks": ["renovate-verify", "build"], "skip": False, "aube_lock": True}
+
+HEALTHY_CI = """
+jobs:
+  build:
+    runs-on: ubuntu-latest
+  renovate-verify:
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
+    needs: [build]
+"""
+
+GUARDED_CI = """
+jobs:
+  build:
+    if: ${{ !startsWith(github.head_ref, 'renovate/') }}
+  renovate-verify:
+    needs: build
+"""
+
+AUBE_LOCK = """
+jobs:
+  aube-lock:
+    uses: johnsyweb/renovate-config/.github/workflows/aube-lock.yml@abc
+    with:
+      status_check_names: |
+        build
+        lint-test
+"""
+
+
+def rules(findings: list[Finding]) -> list[str]:
+    return [f.rule for f in findings]
+
+
+class FakeSource:
+    def __init__(self, workflows=None, private=()):
+        self._workflows = workflows or {}
+        self._private = set(private)
+
+    def workflows(self, repo):
+        return self._workflows.get(repo, [])
+
+    def is_private(self, repo):
+        return repo in self._private
+
+
+class ParseTests(unittest.TestCase):
+    def test_reads_job_name_condition_needs_and_published_checks(self) -> None:
+        jobs = {j.key: j for j in parse_jobs(AUBE_LOCK + HEALTHY_CI.replace("jobs:", ""))}
+        self.assertEqual(jobs["aube-lock"].published_checks, ("build", "lint-test"))
+        self.assertEqual(jobs["renovate-verify"].needs, ("build",))
+        self.assertIn("renovate/", jobs["renovate-verify"].condition)
+
+    def test_string_needs_is_a_single_dependency(self) -> None:
+        jobs = {j.key: j for j in parse_jobs(GUARDED_CI)}
+        self.assertEqual(jobs["renovate-verify"].needs, ("build",))
+
+    def test_workflow_without_jobs_has_none(self) -> None:
+        self.assertEqual(parse_jobs("name: empty\n"), [])
+
+    def test_display_name_overrides_key(self) -> None:
+        job = parse_jobs("jobs:\n  ci:\n    name: Lint and test\n")[0]
+        self.assertEqual((job.key, job.name), ("ci", "Lint and test"))
+
+    def test_matrix_expressions_match_any_value(self) -> None:
+        self.assertTrue(name_pattern("test (${{ matrix.node }})").fullmatch("test (22)"))
+        self.assertFalse(name_pattern("test (${{ matrix.node }})").fullmatch("lint (22)"))
+
+
+class RepoChecks(unittest.TestCase):
+    def test_healthy_repo_has_no_findings(self) -> None:
+        self.assertEqual(check_repo("r", AUBE_CONFIG, [HEALTHY_CI]), [])
+
+    def test_required_job_skipped_on_renovate_is_flagged(self) -> None:
+        findings = check_repo("r", AUBE_CONFIG, [GUARDED_CI])
+        self.assertEqual(rules(findings), [SKIPPED_ON_RENOVATE])
+        self.assertIn("'build'", findings[0].message)
+
+    def test_dependency_of_a_required_job_skipped_on_renovate_is_flagged(self) -> None:
+        workflow = """
+jobs:
+  setup:
+    if: github.actor != 'renovate[bot]'
+  build:
+    needs: setup
+  renovate-verify:
+    needs: build
+"""
+        findings = check_repo("r", AUBE_CONFIG, [workflow])
+        self.assertEqual(rules(findings), [SKIPPED_ON_RENOVATE])
+        self.assertIn("'setup'", findings[0].message)
+
+    def test_the_verify_twin_may_skip_renovate_pull_requests(self) -> None:
+        self.assertEqual(check_repo("r", AUBE_CONFIG, [HEALTHY_CI]), [])
+
+    def test_required_check_nobody_publishes_is_flagged(self) -> None:
+        cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "build", "lighthouse"]}
+        findings = check_repo("r", cfg, [HEALTHY_CI])
+        self.assertEqual(rules(findings), [UNPUBLISHED_CHECK])
+        self.assertIn("lighthouse", findings[0].message)
+
+    def test_check_published_by_aube_lock_counts(self) -> None:
+        cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "build", "lint-test"]}
+        self.assertEqual(check_repo("r", cfg, [HEALTHY_CI, AUBE_LOCK]), [])
+
+    def test_aube_repo_without_verify_twin_is_flagged(self) -> None:
+        workflow = "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual(rules(check_repo("r", AUBE_CONFIG, [workflow])), [MISSING_TWIN])
+
+    def test_repo_without_aube_lock_needs_no_twin(self) -> None:
+        cfg = {"checks": ["ci"], "skip": False, "aube_lock": False}
+        workflow = "jobs:\n  ci:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual(check_repo("r", cfg, [workflow]), [])
+
+
+class FleetChecks(unittest.TestCase):
+    def test_fleet_repo_without_ruleset_is_flagged(self) -> None:
+        findings = check_fleet(["a"], {}, FakeSource())
+        self.assertEqual(rules(findings), [UNPROTECTED])
+
+    def test_public_repo_must_not_be_skipped(self) -> None:
+        skipped = {"a": {"checks": [], "skip": True, "aube_lock": True}}
+        self.assertEqual(rules(check_fleet(["a"], skipped, FakeSource())), [PUBLIC_SKIP])
+
+    def test_private_repo_may_be_skipped(self) -> None:
+        skipped = {"a": {"checks": [], "skip": True, "aube_lock": True}}
+        self.assertEqual(check_fleet(["a"], skipped, FakeSource(private=["a"])), [])
+
+    def test_each_repo_is_checked_against_its_own_workflows(self) -> None:
+        source = FakeSource({"good": [HEALTHY_CI], "bad": [GUARDED_CI]})
+        rulesets = {"good": AUBE_CONFIG, "bad": AUBE_CONFIG}
+        findings = check_fleet(["good", "bad"], rulesets, source)
+        self.assertEqual([f.repo for f in findings], ["bad"])
+
+
+class ReportTests(unittest.TestCase):
+    def test_summary_counts_findings_by_rule(self) -> None:
+        findings = [Finding("a", UNPROTECTED, "x"), Finding("b", UNPROTECTED, "y")]
+        self.assertEqual(summary(findings), "2 finding(s): 2 unprotected")
+
+    def test_summary_when_clear(self) -> None:
+        self.assertEqual(summary([]), "fleet guard: all clear")
+
+    def test_finding_names_repo_and_rule(self) -> None:
+        self.assertEqual(str(Finding("a", UNPROTECTED, "x")), "a: [unprotected] x")
+
+
+class MainTests(unittest.TestCase):
+    def run_main(self, fleet: str, rulesets: str, source: FakeSource) -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet_path, rulesets_path = Path(tmp, "repos.yaml"), Path(tmp, "rulesets.yaml")
+            fleet_path.write_text(fleet)
+            rulesets_path.write_text(rulesets)
+            env = {"FLEET_CONFIG": str(fleet_path), "RULESET_CONFIG": str(rulesets_path)}
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(
+                io.StringIO()
+            ):
+                return fleet_guard.main(env, lambda owner: source)
+
+    def test_exit_status_is_zero_when_clear(self) -> None:
+        rulesets = "repos:\n  a:\n    checks: [renovate-verify, build]\n"
+        status = self.run_main("repos: [a]\n", rulesets, FakeSource({"a": [HEALTHY_CI]}))
+        self.assertEqual(status, 0)
+
+    def test_exit_status_is_one_with_findings(self) -> None:
+        rulesets = "repos:\n  a:\n    checks: [renovate-verify, build]\n"
+        status = self.run_main("repos: [a]\n", rulesets, FakeSource({"a": [GUARDED_CI]}))
+        self.assertEqual(status, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
