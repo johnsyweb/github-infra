@@ -112,6 +112,10 @@ repos:
       - lint-test
       - lighthouse
       - validate-html
+  speedtest-analysis:
+    checks:
+      - renovate-verify
+      - build-and-deploy
   tampermonkey-parkrun:
     checks:
       - renovate-verify
