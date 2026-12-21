@@ -24,12 +24,15 @@ from ci_rulesets import parse_rulesets  # noqa: E402
 
 VERIFY_CHECK = "renovate-verify"
 EXPRESSION = re.compile(r"\$\{\{.*?\}\}")
+PINNED_ACTION = re.compile(r"\buses:\s*(\S+?)@[0-9a-f]{40}\s*#\s*(\S+)")
+FULL_SEMVER = re.compile(r"v?\d+\.\d+\.\d+")
 
 SKIPPED_ON_RENOVATE = "skipped-on-renovate"
 UNPUBLISHED_CHECK = "unpublished-check"
 MISSING_TWIN = "missing-verify-twin"
 UNPROTECTED = "unprotected"
 PUBLIC_SKIP = "public-repo-skipped"
+FLOATING_PIN = "floating-action-pin"
 
 
 @dataclass(frozen=True)
@@ -156,12 +159,31 @@ def check_verify_twin(repo: str, jobs: list[Job], cfg: dict[str, Any]) -> list[F
     ]
 
 
+def floating_pins(workflow_text: str) -> set[tuple[str, str]]:
+    pins = PINNED_ACTION.findall(workflow_text)
+    return {(action, tag) for action, tag in pins if not FULL_SEMVER.fullmatch(tag)}
+
+
+def check_floating_pins(repo: str, workflow_texts: list[str]) -> list[Finding]:
+    pins = set().union(*(floating_pins(text) for text in workflow_texts))
+    return [
+        Finding(
+            repo,
+            FLOATING_PIN,
+            f"{action} is pinned with the floating tag '{tag}'; Renovate sees only a "
+            "digest change with no release date, so minimumReleaseAge never passes",
+        )
+        for action, tag in sorted(pins)
+    ]
+
+
 def check_repo(repo: str, cfg: dict[str, Any], workflow_texts: list[str]) -> list[Finding]:
     jobs = [job for text in workflow_texts for job in parse_jobs(text)]
     return (
         check_skipped_on_renovate(repo, jobs, cfg["checks"])
         + check_published(repo, jobs, cfg["checks"])
         + check_verify_twin(repo, jobs, cfg)
+        + check_floating_pins(repo, workflow_texts)
     )
 
 

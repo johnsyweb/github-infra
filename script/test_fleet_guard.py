@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleet_guard
 from fleet_guard import (
+    FLOATING_PIN,
     MISSING_TWIN,
     PUBLIC_SKIP,
     SKIPPED_ON_RENOVATE,
@@ -18,6 +19,8 @@ from fleet_guard import (
     UNPUBLISHED_CHECK,
     Finding,
     check_fleet,
+    check_floating_pins,
+    floating_pins,
     check_repo,
     name_pattern,
     parse_jobs,
@@ -137,6 +140,46 @@ jobs:
         cfg = {"checks": ["ci"], "skip": False, "aube_lock": False}
         workflow = "jobs:\n  ci:\n    runs-on: ubuntu-latest\n"
         self.assertEqual(check_repo("r", cfg, [workflow]), [])
+
+
+SHA = "a" * 40
+
+PINNED_WORKFLOW = f"""
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@{SHA} # v7.0.1
+      - uses: actions/cache@{SHA} # v6
+      - uses: actions/cache@{SHA} # v6
+      - uses: docker/login-action@{SHA}   #   v4
+      - uses: ./local-action
+      - uses: actions/setup-node@v4
+"""
+
+
+class FloatingPinTests(unittest.TestCase):
+    def test_full_semver_comments_are_accepted(self) -> None:
+        self.assertEqual(floating_pins(f"uses: a/b@{SHA} # v1.2.3"), set())
+        self.assertEqual(floating_pins(f"uses: a/b@{SHA} # 1.2.3"), set())
+
+    def test_floating_major_comments_are_found_once_each(self) -> None:
+        self.assertEqual(
+            floating_pins(PINNED_WORKFLOW),
+            {("actions/cache", "v6"), ("docker/login-action", "v4")},
+        )
+
+    def test_pins_without_digest_or_comment_are_ignored(self) -> None:
+        self.assertEqual(floating_pins(f"uses: a/b@{SHA}\nuses: ./x\nuses: a/b@v1"), set())
+
+    def test_each_floating_pin_is_a_finding_across_workflows(self) -> None:
+        other = f"uses: actions/cache@{SHA} # v6\nuses: x/y@{SHA} # v2"
+        findings = check_floating_pins("r", [PINNED_WORKFLOW, other])
+        self.assertEqual(rules(findings), [FLOATING_PIN] * 3)
+        self.assertIn("actions/cache", findings[0].message)
+
+    def test_repo_check_includes_floating_pins(self) -> None:
+        findings = check_repo("r", AUBE_CONFIG, [HEALTHY_CI, PINNED_WORKFLOW])
+        self.assertEqual(rules(findings), [FLOATING_PIN] * 2)
 
 
 class FleetChecks(unittest.TestCase):
