@@ -64,6 +64,7 @@ GitHub treats a *skipped* required check as passing, so auto-merge can fire befo
 - `skipped-on-renovate`: a required job, or a job it `needs`, has an `if:` that mentions Renovate (only the `renovate-verify` twin may).
 - `unpublished-check`: a required check is neither a job nor an aube-lock `status_check_names` entry.
 - `missing-verify-twin`: an aube repo has no `renovate-verify` job for ordinary pull requests.
+- `floating-action-pin`: an action is pinned by digest with a floating comment such as `# v6`. When that tag moves Renovate sees only a digest change with no release date, so `minimumReleaseAge` never passes and the PR sits on a pending `renovate/stability-days` status. Use the full tag (`# v6.1.0`); the preset's `helpers:pinGitHubActionDigestsToSemver` rewrites them on the next update.
 - `unprotected` / `public-repo-skipped`: a repo in `renovate/repos.yaml` has no ruleset entry, or is public but marked `skip`.
 
 It only reads, using the same GitHub App as the digest (**Contents: Read** and **Metadata: Read**), never `RENOVATE_SYNC_PAT`. Locally: `python3 script/fleet_guard.py` (uses your `gh` login). It cannot follow reusable workflows or computed job names; matrix names (`${{ … }}`) match any value.
