@@ -63,7 +63,7 @@ Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-bu
 
 ### Fleet guard (workflow drift)
 
-GitHub treats a *skipped* required check as passing, so auto-merge can fire before aube-lock finishes if a required job does not run on Renovate pull requests. **fleet-guard** reads each fleet repo’s workflows (Mondays 09:00 Australia/Sydney, and on pull requests that touch `renovate/`) and fails when:
+GitHub treats a *skipped* required check as passing, so auto-merge can fire if a required job does not run: on Renovate pull requests, or because a needed job failed and the required job was skipped. **fleet-guard** reads each fleet repo’s workflows (Mondays 09:00 Australia/Sydney, and on pull requests that touch `renovate/`) and fails when:
 
 - `skipped-on-renovate`: a required job, or a job it `needs`, has an `if:` that mentions Renovate (only the `renovate-verify` twin may).
 - `skipped-when-needed-fails`: a required job `needs` another job that is not itself required, and does not run with `always()`. If the needed job fails, GitHub skips the required job and treats that skip as passing.

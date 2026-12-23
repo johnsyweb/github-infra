@@ -1,7 +1,8 @@
 """Check that fleet repos' workflows honour the merge gates in renovate/rulesets.yaml.
 
 GitHub treats a skipped required check as passing, so a required job that does
-not run on Renovate pull requests lets auto-merge fire before aube-lock finishes.
+not run — on Renovate pull requests, or because a needed job failed — can let
+auto-merge fire while CI is red.
 """
 
 from __future__ import annotations
