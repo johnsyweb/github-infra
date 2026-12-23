@@ -13,6 +13,13 @@
 
 ruleset_name: require-ci-clean-build
 target_branch: main
+# GitHub treats a skipped required check as passing. Require every job that
+# actually runs, not only an aggregator such as `build`: if `lint` fails,
+# `build` is skipped and a ruleset that names only `build` still lets the
+# pull request merge. Match each repo's aube-lock `status_check_names`.
+# progression publishes `screenshot`, which is skipped on Renovate pull
+# requests, so that name stays off the ruleset.
+#
 # github-actions[bot] cannot bypass rulesets on a user-owned repo (API 422).
 # Write deploy keys can; semantic-release pushes changelog commits over SSH.
 bypass_actors:
@@ -27,7 +34,13 @@ repos:
   ambassy:
     checks:
       - renovate-verify
+      - verify-workflows
+      - commitlint
+      - lint
+      - test
+      - audit
       - build
+      - map-dom-budget
   countdown:
     checks:
       - renovate-verify
@@ -37,6 +50,10 @@ repos:
   crashcourse:
     checks:
       - renovate-verify
+      - lint
+      - typecheck
+      - format-check
+      - test
       - build
   dedistracter:
     # The release job pushes to main over SSH with the write deploy key.
@@ -46,6 +63,9 @@ repos:
   eventuate:
     checks:
       - renovate-verify
+      - lint
+      - test
+      - lighthouse
       - build
   finish-funnel:
     # sync-userscript pushes to main over SSH with the write deploy key.
@@ -82,6 +102,7 @@ repos:
       - renovate-verify
       - build
       - lint-test
+      - lighthouse
   nominmaxable:
     checks:
       - renovate-verify

@@ -32,7 +32,7 @@ repos:
 
 ### CI rulesets (automerge gates)
 
-Edit [`renovate/rulesets.yaml`](renovate/rulesets.yaml) so each public fleet repo lists the Check Run names that must be green before merge. Always include `renovate-verify` (from aube-lock). Consumer CI job names must match that repo’s workflow / `status_check_names`.
+Edit [`renovate/rulesets.yaml`](renovate/rulesets.yaml) so each public fleet repo lists the Check Run names that must be green before merge. Always include `renovate-verify` (from aube-lock). Consumer CI job names must match that repo’s workflow / `status_check_names`. Require every job that actually runs: GitHub treats a skipped required check as passing, so a ruleset that names only `build` still merges when `lint` fails and `build` is skipped.
 
 ```yaml
 ruleset_name: require-ci-clean-build
@@ -44,6 +44,10 @@ repos:
   crashcourse:
     checks:
       - renovate-verify
+      - lint
+      - typecheck
+      - format-check
+      - test
       - build
   parkrun-by-lga:
     skip: true # private; rulesets need GitHub Pro
@@ -62,6 +66,7 @@ Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-bu
 GitHub treats a *skipped* required check as passing, so auto-merge can fire before aube-lock finishes if a required job does not run on Renovate pull requests. **fleet-guard** reads each fleet repo’s workflows (Mondays 09:00 Australia/Sydney, and on pull requests that touch `renovate/`) and fails when:
 
 - `skipped-on-renovate`: a required job, or a job it `needs`, has an `if:` that mentions Renovate (only the `renovate-verify` twin may).
+- `skipped-when-needed-fails`: a required job `needs` another job that is not itself required, and does not run with `always()`. If the needed job fails, GitHub skips the required job and treats that skip as passing.
 - `unpublished-check`: a required check is neither a job nor an aube-lock `status_check_names` entry.
 - `missing-verify-twin`: an aube repo has no `renovate-verify` job for ordinary pull requests.
 - `floating-action-pin`: an action is pinned by digest with a floating comment such as `# v6`. When that tag moves Renovate sees only a digest change with no release date, so `minimumReleaseAge` never passes and the PR sits on a pending `renovate/stability-days` status. Use the full tag (`# v6.1.0`); the preset's `helpers:pinGitHubActionDigestsToSemver` rewrites them on the next update.
