@@ -28,6 +28,7 @@ PINNED_ACTION = re.compile(r"\buses:\s*(\S+?)@[0-9a-f]{40}\s*#\s*(\S+)")
 FULL_SEMVER = re.compile(r"v?\d+\.\d+\.\d+")
 
 SKIPPED_ON_RENOVATE = "skipped-on-renovate"
+SKIPPED_WHEN_NEEDED = "skipped-when-needed-fails"
 UNPUBLISHED_CHECK = "unpublished-check"
 MISSING_TWIN = "missing-verify-twin"
 UNPROTECTED = "unprotected"
@@ -117,6 +118,38 @@ def guards_renovate(job: Job) -> bool:
     return "renovate" in job.condition.lower()
 
 
+def runs_even_if_needed_failed(job: Job) -> bool:
+    return "always()" in job.condition
+
+
+def needed_job_is_required(needed: Job, checks: list[str]) -> bool:
+    return any(produces(needed, check) for check in checks)
+
+
+def check_skipped_when_needed_fails(
+    repo: str, jobs: list[Job], checks: list[str]
+) -> list[Finding]:
+    by_key = {job.key: job for job in jobs}
+    findings: list[Finding] = []
+    for job in required_jobs(jobs, checks):
+        if runs_even_if_needed_failed(job):
+            continue
+        for need_key in job.needs:
+            needed = by_key.get(need_key)
+            if needed is None or needed_job_is_required(needed, checks):
+                continue
+            findings.append(
+                Finding(
+                    repo,
+                    SKIPPED_WHEN_NEEDED,
+                    f"required job '{job.key}' needs '{need_key}', which is not a "
+                    "required check; if that job fails, GitHub skips "
+                    f"'{job.key}' and treats the skipped check as passing",
+                )
+            )
+    return findings
+
+
 def check_skipped_on_renovate(repo: str, jobs: list[Job], checks: list[str]) -> list[Finding]:
     gated = [c for c in checks if c != VERIFY_CHECK]
     chain = with_dependencies(jobs, required_jobs(jobs, gated))
@@ -181,6 +214,7 @@ def check_repo(repo: str, cfg: dict[str, Any], workflow_texts: list[str]) -> lis
     jobs = [job for text in workflow_texts for job in parse_jobs(text)]
     return (
         check_skipped_on_renovate(repo, jobs, cfg["checks"])
+        + check_skipped_when_needed_fails(repo, jobs, cfg["checks"])
         + check_published(repo, jobs, cfg["checks"])
         + check_verify_twin(repo, jobs, cfg)
         + check_floating_pins(repo, workflow_texts)
