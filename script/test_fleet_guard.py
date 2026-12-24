@@ -15,6 +15,7 @@ from fleet_guard import (
     MISSING_TWIN,
     PUBLIC_SKIP,
     SKIPPED_ON_RENOVATE,
+    SKIPPED_WHEN_NEEDED,
     UNPROTECTED,
     UNPUBLISHED_CHECK,
     Finding,
@@ -116,11 +117,50 @@ jobs:
     needs: build
 """
         findings = check_repo("r", AUBE_CONFIG, [workflow])
-        self.assertEqual(rules(findings), [SKIPPED_ON_RENOVATE])
+        self.assertEqual(rules(findings), [SKIPPED_ON_RENOVATE, SKIPPED_WHEN_NEEDED])
         self.assertIn("'setup'", findings[0].message)
+        self.assertIn("'setup'", findings[1].message)
 
     def test_the_verify_twin_may_skip_renovate_pull_requests(self) -> None:
         self.assertEqual(check_repo("r", AUBE_CONFIG, [HEALTHY_CI]), [])
+
+    def test_required_aggregator_whose_needed_job_is_not_required_is_flagged(self) -> None:
+        workflow = """
+jobs:
+  lint:
+  build:
+    needs: [lint]
+  renovate-verify:
+    needs: [build]
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
+"""
+        findings = check_repo("r", AUBE_CONFIG, [workflow])
+        self.assertEqual(rules(findings), [SKIPPED_WHEN_NEEDED])
+        self.assertIn("'lint'", findings[0].message)
+
+    def test_requiring_the_needed_job_closes_the_skip_gap(self) -> None:
+        cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "lint", "build"]}
+        workflow = """
+jobs:
+  lint:
+  build:
+    needs: [lint]
+  renovate-verify:
+    needs: [build]
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
+"""
+        self.assertEqual(check_repo("r", cfg, [workflow]), [])
+
+    def test_required_job_with_always_may_need_unchecked_jobs(self) -> None:
+        cfg = {"checks": ["ci"], "skip": False, "aube_lock": False}
+        workflow = """
+jobs:
+  test:
+  ci:
+    needs: [test]
+    if: ${{ always() }}
+"""
+        self.assertEqual(check_repo("r", cfg, [workflow]), [])
 
     def test_required_check_nobody_publishes_is_flagged(self) -> None:
         cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "build", "lighthouse"]}
