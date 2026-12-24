@@ -39,6 +39,9 @@ class RulesetBodyTests(unittest.TestCase):
         self.assertEqual(
             body["conditions"]["ref_name"]["include"], ["refs/heads/main"]
         )
+        self.assertTrue(
+            body["rules"][0]["parameters"]["strict_required_status_checks_policy"]
+        )
 
     def test_omitted_bypass_actors_default_to_deploy_key(self) -> None:
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:

@@ -59,7 +59,7 @@ Each aube consumer must also define a CI job named `renovate-verify` on **non-**
 
 `github-actions[bot]` / `GITHUB_TOKEN` cannot bypass this ruleset on a user-owned account (GitHub returns HTTP 422). Write **deploy keys** can: semantic-release pushes changelog commits to `main` over SSH. Keep a single write key titled `semantic-release` (secret `RELEASE_DEPLOY_KEY`); every write key inherits the bypass. If `bypass_actors` is omitted from the YAML, sync still applies that DeployKey bypass so a later run cannot wipe it back to an empty list.
 
-Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-build` ruleset on each repo. Together with `platformAutomerge: true` in [renovate-config](https://github.com/johnsyweb/renovate-config), Renovate enables GitHub auto-merge on open PRs and GitHub merges once those required checks pass.
+Merge (or run **sync-ci-rulesets**) to create or update the `require-ci-clean-build` ruleset on each repo. Together with `platformAutomerge: true` in [renovate-config](https://github.com/johnsyweb/renovate-config), Renovate enables GitHub auto-merge on open PRs and GitHub merges once those required checks pass. Required checks use `strict_required_status_checks_policy`, so a pull request must be up to date with `main` before it can merge.
 
 ### Fleet guard (workflow drift)
 

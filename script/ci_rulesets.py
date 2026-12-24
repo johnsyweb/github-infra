@@ -71,7 +71,7 @@ def ruleset_body(plan: dict[str, Any], checks: list[str]) -> dict[str, Any]:
             {
                 "type": "required_status_checks",
                 "parameters": {
-                    "strict_required_status_checks_policy": False,
+                    "strict_required_status_checks_policy": True,
                     "do_not_enforce_on_create": False,
                     "required_status_checks": [{"context": c} for c in checks],
                 },
