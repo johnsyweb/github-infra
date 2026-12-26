@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sync require-ci-clean-build rulesets from renovate/rulesets.yaml.
 # Requires: gh, python3, PyYAML (pip install -r requirements.txt), and a token
-# with admin on each public repo (RENOVATE_SYNC_PAT classic PAT with repo is
+# with admin on each public repo (the fleet admin App installation token is
 # enough for johnsyweb-owned repos).
 set -euo pipefail
 
@@ -15,15 +15,15 @@ if [[ ! -f "$config" ]]; then
   exit 1
 fi
 
-if [[ -z "${GH_TOKEN:-${RENOVATE_SYNC_PAT:-${GITHUB_TOKEN:-}}}" ]]; then
+if [[ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]]; then
   if token="$(gh auth token 2>/dev/null)"; then
     export GH_TOKEN="$token"
   else
-    echo "error: set RENOVATE_SYNC_PAT (classic PAT with repo) or run gh auth login" >&2
+    echo "error: set GH_TOKEN (fleet admin App installation token) or run gh auth login" >&2
     exit 1
   fi
 else
-  export GH_TOKEN="${RENOVATE_SYNC_PAT:-${GH_TOKEN:-$GITHUB_TOKEN}}"
+  export GH_TOKEN="${GH_TOKEN:-$GITHUB_TOKEN}"
 fi
 
 export RULESET_CONFIG="$config"

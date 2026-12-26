@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sync Mend Renovate app repository membership to renovate/repos.yaml.
-# Requires: gh, python3, PyYAML, and GH_TOKEN, RENOVATE_SYNC_PAT, or gh auth.
+# Requires: gh, python3, PyYAML, and GH_TOKEN (fleet admin App token) or gh auth.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -13,15 +13,15 @@ if [[ ! -f "$config" ]]; then
   exit 1
 fi
 
-if [[ -z "${GH_TOKEN:-${RENOVATE_SYNC_PAT:-${GITHUB_TOKEN:-}}}" ]]; then
+if [[ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]]; then
   if token="$(gh auth token 2>/dev/null)"; then
     export GH_TOKEN="$token"
   else
-    echo "error: set RENOVATE_SYNC_PAT or run gh auth login" >&2
+    echo "error: set GH_TOKEN (fleet admin App installation token) or run gh auth login" >&2
     exit 1
   fi
 else
-  export GH_TOKEN="${RENOVATE_SYNC_PAT:-${GH_TOKEN:-$GITHUB_TOKEN}}"
+  export GH_TOKEN="${GH_TOKEN:-$GITHUB_TOKEN}"
 fi
 
 export RENOVATE_FLEET_CONFIG="$config"
