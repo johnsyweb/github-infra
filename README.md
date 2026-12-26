@@ -200,9 +200,9 @@ Create the App and store those credentials before merging the workflows that min
 
 ### Adding a repo to the Renovate fleet
 
-1. Land Renovate + aube-lock in that repository, including the README refresh gate (see [renovate-config — Use in a repo](https://github.com/johnsyweb/renovate-config#use-in-a-repo)).
+1. Land Renovate config in that repository (and aube-lock when it uses aube), including the README refresh gate (see [renovate-config — Use in a repo](https://github.com/johnsyweb/renovate-config#use-in-a-repo)). This repo extends the same preset from [`.github/renovate.json`](.github/renovate.json).
 2. Insert the repo name under `repos:` in `renovate/repos.yaml` in alphabetical order.
-3. Add a `require-ci-clean-build` entry in `renovate/rulesets.yaml` with `renovate-verify` plus that repo’s CI job names (or `skip: true` if rulesets are unavailable).
+3. Add a `require-ci-clean-build` entry in `renovate/rulesets.yaml` with `renovate-verify` plus that repo’s CI job names, or `aube_lock: false` and the jobs that actually run (this repo requires `test`), or `skip: true` if rulesets are unavailable.
 4. Merge; sync workflows update the Mend installation and rulesets.
 
 ### Out of scope
