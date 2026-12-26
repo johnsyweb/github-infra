@@ -72,9 +72,9 @@ GitHub treats a *skipped* required check as passing, so auto-merge can fire if a
 - `floating-action-pin`: an action is pinned by digest with a floating comment such as `# v6`. When that tag moves Renovate sees only a digest change with no release date, so `minimumReleaseAge` never passes and the PR sits on a pending `renovate/stability-days` status. Use the full tag (`# v6.1.0`); the preset's `helpers:pinGitHubActionDigestsToSemver` rewrites them on the next update.
 - `unprotected` / `public-repo-skipped`: a repo in `renovate/repos.yaml` has no ruleset entry, or is public but marked `skip`.
 
-It only reads, using the same GitHub App as the digest (**Contents: Read** and **Metadata: Read**), never `RENOVATE_SYNC_PAT`. Locally: `python3 script/fleet_guard.py` (uses your `gh` login). It cannot follow reusable workflows or computed job names; matrix names (`${{ … }}`) match any value.
+It only reads, using the same GitHub App as the digest (**Contents: Read** and **Metadata: Read**). Locally: `python3 script/fleet_guard.py` (uses your `gh` login). It cannot follow reusable workflows or computed job names; matrix names (`${{ … }}`) match any value.
 
-First-time account setup (Mend install, `installation_id`, `RENOVATE_SYNC_PAT`) is under [Local development](#local-development).
+First-time account setup (Mend install, `installation_id`, fleet admin App) is under [Local development](#local-development).
 
 ### Default repository settings
 
@@ -99,7 +99,7 @@ DRY_RUN=1 ./script/sync-repo-settings   # print planned PATCHes only
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** lists open pull requests and issues for every repository under `johnsyweb` (any author), grouped by repo, and posts them to Slack via an Incoming Webhook.
 
-Authentication is a **dedicated GitHub App** (Issues / Pull requests / Actions / Contents / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token); it does **not** use `RENOVATE_SYNC_PAT`. The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`). The same App (with **Actions: Read**) powers **generate-ccmenu-pipelines**.
+Authentication is a **dedicated GitHub App** (Issues / Pull requests / Actions / Contents / Metadata: read-only, installed on all personal repositories). The workflow mints a short-lived installation token with [`actions/create-github-app-token`](https://github.com/actions/create-github-app-token). The script lists the installation’s repositories and fetches open items per repo (App tokens cannot use Search with `user:` / `--owner`). The same App (with **Actions: Read**) powers **generate-ccmenu-pipelines**.
 
 One-time App + Slack wiring:
 
@@ -150,11 +150,11 @@ Maintained. Renovate membership, CI rulesets for the aube + mise fleet, account-
 
 ## Local development
 
-Requires `gh`, `python3`, PyYAML (`pip install -r requirements.txt`), and a classic PAT exported as `RENOVATE_SYNC_PAT` (`repo` + `read:user`):
+Requires `gh`, `python3`, PyYAML (`pip install -r requirements.txt`), and a logged-in `gh` (CI uses the fleet admin GitHub App instead):
 
 ```bash
 pip install -r requirements.txt
-export RENOVATE_SYNC_PAT=…   # classic: repo + read:user
+gh auth login
 python3 -m unittest discover -s script -p 'test_*.py'
 python3 script/fleet_guard.py
 ./script/sync-renovate-repos
@@ -179,20 +179,24 @@ DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest   # uses gh auth; App token o
 2. Click **Configure** next to Renovate.
 3. The URL is `https://github.com/settings/installations/<installation_id>` — put that number in `renovate/repos.yaml`.
 
-### Create `RENOVATE_SYNC_PAT`
+### Create the fleet admin GitHub App
 
-| Scope | Why |
-| --- | --- |
-| `repo` | Add/remove repositories on the installation; create/update rulesets; patch repo settings |
-| `read:user` | List repositories already on the installation |
-
-Create at [github.com/settings/tokens](https://github.com/settings/tokens) (classic), then:
+The three sync workflows mint a one-hour installation token from a dedicated App (Administration: write, GitHub App installation repository access: write, Metadata: read), installed on all personal repositories. Keep it separate from the read-only digest App.
 
 ```bash
-gh secret set RENOVATE_SYNC_PAT --repo johnsyweb/github-infra
+./script/setup-fleet-admin-app
 ```
 
-Rotate periodically. If sync fails with HTTP 403 mentioning `read:user`, recreate the PAT with both scopes and set the secret again.
+That stores:
+
+| Name | Kind | Purpose |
+| --- | --- | --- |
+| `FLEET_ADMIN_APP_CLIENT_ID` | Actions variable | GitHub App client ID |
+| `FLEET_ADMIN_APP_PRIVATE_KEY` | Actions secret | App private key (`.pem`) |
+
+App private keys do not expire. To rotate, generate a second key, replace the secret, then delete the old key.
+
+Create the App and store those credentials before merging the workflows that mint its tokens. After merge, run **sync-renovate-repos**, **sync-ci-rulesets**, and **sync-repo-settings**, then delete the old `RENOVATE_SYNC_PAT` secret and revoke the classic PAT.
 
 ### Adding a repo to the Renovate fleet
 

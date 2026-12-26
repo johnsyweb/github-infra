@@ -159,6 +159,20 @@ class GitHubCli:
         return json.loads(result.stdout) if result.stdout.strip() else None
 
     def list_active_repos(self, owner: str) -> list[str]:
+        # App installation tokens cannot use `gh repo list`.
+        jq = (
+            f'.repositories[] | select(.archived == false and '
+            f'.owner.login == "{owner}") | .name'
+        )
+        installation = subprocess.run(
+            ["gh", "api", "--paginate", "/installation/repositories", "--jq", jq],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if installation.returncode == 0:
+            names = [line for line in installation.stdout.splitlines() if line]
+            return sorted(names, key=str.lower)
         repos = self._run(
             ["repo", "list", owner, "--limit", "1000", "--json", "name,isArchived"]
         )

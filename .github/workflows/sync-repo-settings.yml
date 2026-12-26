@@ -23,14 +23,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.FLEET_ADMIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FLEET_ADMIN_APP_PRIVATE_KEY }}
+          # All repositories on the user installation (not only github-infra).
+          owner: ${{ github.repository_owner }}
+          permission-administration: write
+          permission-metadata: read
+
       - name: Sync default repository settings
         env:
-          RENOVATE_SYNC_PAT: ${{ secrets.RENOVATE_SYNC_PAT }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: |
-          if [ -z "${RENOVATE_SYNC_PAT}" ]; then
-            echo "::error::Set repository secret RENOVATE_SYNC_PAT (classic PAT with repo scope)"
-            exit 1
-          fi
           chmod +x script/sync-repo-settings
           ./script/sync-repo-settings
