@@ -13,6 +13,7 @@ repos:
   - eventuate
   - finish-funnel
   - foretoken
+  - github-infra
   - glyptodont
   - johnsyweb.github.io
   - myki
