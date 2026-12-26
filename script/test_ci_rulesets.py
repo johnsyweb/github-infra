@@ -112,6 +112,13 @@ class RulesetBodyTests(unittest.TestCase):
         self.assertEqual(cfg["checks"], ["ci"])
         self.assertFalse(missing_verify_gate(cfg))
 
+    def test_github_infra_requires_its_test_job(self) -> None:
+        plan = parse_rulesets(FLEET_YAML)
+        cfg = plan["repos"]["github-infra"]
+        self.assertEqual(cfg["checks"], ["test"])
+        self.assertFalse(cfg["aube_lock"])
+        self.assertFalse(missing_verify_gate(cfg))
+
     def test_every_fleet_repo_passes_the_gate_rule(self) -> None:
         plan = parse_rulesets(FLEET_YAML)
         for name, cfg in plan["repos"].items():

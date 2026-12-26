@@ -85,6 +85,11 @@ repos:
       - format-check
       - test
       - build
+  github-infra:
+    # Pure Python with no aube-lock workflow, so there is no renovate-verify.
+    aube_lock: false
+    checks:
+      - test
   johnsyweb.github.io:
     checks:
       - renovate-verify
