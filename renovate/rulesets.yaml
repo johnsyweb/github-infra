@@ -1,10 +1,9 @@
 # Branch rulesets for aube + mise Renovate consumers.
-# GitHub platform automerge only waits on *required* checks — always include
-# renovate-verify so a red aube-lock cannot merge. aube-lock publishes that
-# name on renovate/** pushes; consumer CI must also publish a job with the
-# same name on non-Renovate pull requests (after its real checks), or those
-# PRs stay blocked forever. Other required names come from each repo's
-# aube-lock `status_check_names` / workflow jobs.
+# Always include renovate-verify so a red aube-lock cannot merge. aube-lock
+# publishes that name on renovate/** pushes; consumer CI must also publish a
+# job with the same name on non-Renovate pull requests (after its real
+# checks), or those PRs stay blocked forever. Other required names are the
+# consumer's CI jobs, from workflows listed in its aube-lock `ci_workflows`.
 #
 # Repos without an aube lockfile set `aube_lock: false` and omit renovate-verify;
 # they must still list at least one required check.
@@ -18,7 +17,7 @@ target_branch: "~DEFAULT_BRANCH"
 # GitHub treats a skipped required check as passing. Require every job that
 # actually runs, not only an aggregator such as `build`: if `lint` fails,
 # `build` is skipped and a ruleset that names only `build` still lets the
-# pull request merge. Match each repo's aube-lock `status_check_names`.
+# pull request merge.
 # progression publishes `screenshot`, which is skipped on Renovate pull
 # requests, so that name stays off the ruleset.
 #

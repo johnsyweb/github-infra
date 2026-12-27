@@ -11,11 +11,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleet_guard
 from fleet_guard import (
+    COPIED_CHECKS,
     FLOATING_PIN,
     MISSING_TWIN,
+    NO_DISPATCH_TRIGGER,
     PUBLIC_SKIP,
+    SKIPPED_ON_DISPATCH,
     SKIPPED_ON_RENOVATE,
     SKIPPED_WHEN_NEEDED,
+    UNDISPATCHED,
     UNPROTECTED,
     UNPUBLISHED_CHECK,
     Finding,
@@ -24,13 +28,15 @@ from fleet_guard import (
     floating_pins,
     check_repo,
     name_pattern,
-    parse_jobs,
+    parse_workflow,
     summary,
 )
 
 AUBE_CONFIG = {"checks": ["renovate-verify", "build"], "skip": False, "aube_lock": True}
 
-HEALTHY_CI = """
+DISPATCHABLE = "on: [pull_request, workflow_dispatch]\n"
+
+HEALTHY_CI = DISPATCHABLE + """
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,7 +45,7 @@ jobs:
     needs: [build]
 """
 
-GUARDED_CI = """
+GUARDED_CI = DISPATCHABLE + """
 jobs:
   build:
     if: ${{ !startsWith(github.head_ref, 'renovate/') }}
@@ -48,6 +54,18 @@ jobs:
 """
 
 AUBE_LOCK = """
+on:
+  push:
+    branches: ['renovate/**']
+jobs:
+  aube-lock:
+    uses: johnsyweb/renovate-config/.github/workflows/aube-lock.yml@abc
+    with:
+      ci_workflows: |
+        ci.yml
+"""
+
+COPYING_AUBE_LOCK = """
 jobs:
   aube-lock:
     uses: johnsyweb/renovate-config/.github/workflows/aube-lock.yml@abc
@@ -56,6 +74,10 @@ jobs:
         build
         lint-test
 """
+
+
+def aube_repo(ci: str, aube_lock: str = AUBE_LOCK) -> dict[str, str]:
+    return {"ci.yml": ci, "aube-lock.yml": aube_lock}
 
 
 def rules(findings: list[Finding]) -> list[str]:
@@ -68,28 +90,43 @@ class FakeSource:
         self._private = set(private)
 
     def workflows(self, repo):
-        return self._workflows.get(repo, [])
+        return self._workflows.get(repo, {})
 
     def is_private(self, repo):
         return repo in self._private
 
 
 class ParseTests(unittest.TestCase):
-    def test_reads_job_name_condition_needs_and_published_checks(self) -> None:
-        jobs = {j.key: j for j in parse_jobs(AUBE_LOCK + HEALTHY_CI.replace("jobs:", ""))}
-        self.assertEqual(jobs["aube-lock"].published_checks, ("build", "lint-test"))
+    def test_reads_job_name_condition_and_needs(self) -> None:
+        jobs = {j.key: j for j in parse_workflow("ci.yml", HEALTHY_CI).jobs}
         self.assertEqual(jobs["renovate-verify"].needs, ("build",))
         self.assertIn("renovate/", jobs["renovate-verify"].condition)
 
+    def test_reads_the_workflows_aube_lock_dispatches(self) -> None:
+        job = parse_workflow("aube-lock.yml", AUBE_LOCK).jobs[0]
+        self.assertEqual(job.dispatched_workflows, ("ci.yml",))
+        self.assertIn("aube-lock.yml@", job.uses)
+
+    def test_reads_the_checks_an_old_aube_lock_copies(self) -> None:
+        job = parse_workflow("aube-lock.yml", COPYING_AUBE_LOCK).jobs[0]
+        self.assertEqual(job.copied_checks, ("build", "lint-test"))
+
+    def test_reads_triggers_in_every_form(self) -> None:
+        self.assertEqual(
+            parse_workflow("a", DISPATCHABLE).triggers, ("pull_request", "workflow_dispatch")
+        )
+        self.assertEqual(parse_workflow("a", "on: push\n").triggers, ("push",))
+        self.assertEqual(parse_workflow("a", AUBE_LOCK).triggers, ("push",))
+
     def test_string_needs_is_a_single_dependency(self) -> None:
-        jobs = {j.key: j for j in parse_jobs(GUARDED_CI)}
+        jobs = {j.key: j for j in parse_workflow("ci.yml", GUARDED_CI).jobs}
         self.assertEqual(jobs["renovate-verify"].needs, ("build",))
 
     def test_workflow_without_jobs_has_none(self) -> None:
-        self.assertEqual(parse_jobs("name: empty\n"), [])
+        self.assertEqual(parse_workflow("a", "name: empty\n").jobs, ())
 
     def test_display_name_overrides_key(self) -> None:
-        job = parse_jobs("jobs:\n  ci:\n    name: Lint and test\n")[0]
+        job = parse_workflow("a", "jobs:\n  ci:\n    name: Lint and test\n").jobs[0]
         self.assertEqual((job.key, job.name), ("ci", "Lint and test"))
 
     def test_matrix_expressions_match_any_value(self) -> None:
@@ -99,15 +136,15 @@ class ParseTests(unittest.TestCase):
 
 class RepoChecks(unittest.TestCase):
     def test_healthy_repo_has_no_findings(self) -> None:
-        self.assertEqual(check_repo("r", AUBE_CONFIG, [HEALTHY_CI]), [])
+        self.assertEqual(check_repo("r", AUBE_CONFIG, aube_repo(HEALTHY_CI)), [])
 
     def test_required_job_skipped_on_renovate_is_flagged(self) -> None:
-        findings = check_repo("r", AUBE_CONFIG, [GUARDED_CI])
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(GUARDED_CI))
         self.assertEqual(rules(findings), [SKIPPED_ON_RENOVATE])
         self.assertIn("'build'", findings[0].message)
 
     def test_dependency_of_a_required_job_skipped_on_renovate_is_flagged(self) -> None:
-        workflow = """
+        workflow = DISPATCHABLE + """
 jobs:
   setup:
     if: github.actor != 'renovate[bot]'
@@ -116,16 +153,13 @@ jobs:
   renovate-verify:
     needs: build
 """
-        findings = check_repo("r", AUBE_CONFIG, [workflow])
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
         self.assertEqual(rules(findings), [SKIPPED_ON_RENOVATE, SKIPPED_WHEN_NEEDED])
         self.assertIn("'setup'", findings[0].message)
         self.assertIn("'setup'", findings[1].message)
 
-    def test_the_verify_twin_may_skip_renovate_pull_requests(self) -> None:
-        self.assertEqual(check_repo("r", AUBE_CONFIG, [HEALTHY_CI]), [])
-
     def test_required_aggregator_whose_needed_job_is_not_required_is_flagged(self) -> None:
-        workflow = """
+        workflow = DISPATCHABLE + """
 jobs:
   lint:
   build:
@@ -134,13 +168,13 @@ jobs:
     needs: [build]
     if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
 """
-        findings = check_repo("r", AUBE_CONFIG, [workflow])
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
         self.assertEqual(rules(findings), [SKIPPED_WHEN_NEEDED])
         self.assertIn("'lint'", findings[0].message)
 
     def test_requiring_the_needed_job_closes_the_skip_gap(self) -> None:
         cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "lint", "build"]}
-        workflow = """
+        workflow = DISPATCHABLE + """
 jobs:
   lint:
   build:
@@ -149,7 +183,7 @@ jobs:
     needs: [build]
     if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
 """
-        self.assertEqual(check_repo("r", cfg, [workflow]), [])
+        self.assertEqual(check_repo("r", cfg, aube_repo(workflow)), [])
 
     def test_required_job_with_always_may_need_unchecked_jobs(self) -> None:
         cfg = {"checks": ["ci"], "skip": False, "aube_lock": False}
@@ -160,26 +194,68 @@ jobs:
     needs: [test]
     if: ${{ always() }}
 """
-        self.assertEqual(check_repo("r", cfg, [workflow]), [])
+        self.assertEqual(check_repo("r", cfg, {"ci.yml": workflow}), [])
 
     def test_required_check_nobody_publishes_is_flagged(self) -> None:
         cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "build", "lighthouse"]}
-        findings = check_repo("r", cfg, [HEALTHY_CI])
+        findings = check_repo("r", cfg, aube_repo(HEALTHY_CI))
         self.assertEqual(rules(findings), [UNPUBLISHED_CHECK])
         self.assertIn("lighthouse", findings[0].message)
 
-    def test_check_published_by_aube_lock_counts(self) -> None:
+    def test_copies_of_required_checks_do_not_count_and_are_flagged(self) -> None:
         cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "build", "lint-test"]}
-        self.assertEqual(check_repo("r", cfg, [HEALTHY_CI, AUBE_LOCK]), [])
+        findings = check_repo("r", cfg, aube_repo(HEALTHY_CI, COPYING_AUBE_LOCK))
+        self.assertEqual(rules(findings), [UNPUBLISHED_CHECK, COPIED_CHECKS])
+        self.assertIn("lint-test", findings[0].message)
+
+    def test_aube_lock_without_ci_workflows_is_flagged(self) -> None:
+        old = "jobs:\n  aube-lock:\n    uses: o/renovate-config/.github/workflows/aube-lock.yml@abc\n"
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(HEALTHY_CI, old))
+        self.assertEqual(rules(findings), [COPIED_CHECKS])
+
+    def test_required_check_from_a_workflow_aube_lock_does_not_start_is_flagged(self) -> None:
+        workflows = {**aube_repo(DISPATCHABLE), "build.yml": HEALTHY_CI}
+        findings = check_repo("r", AUBE_CONFIG, workflows)
+        self.assertEqual(rules(findings), [UNDISPATCHED])
+        self.assertIn("build.yml", findings[0].message)
+
+    def test_dispatched_workflow_without_a_dispatch_trigger_is_flagged(self) -> None:
+        ci = HEALTHY_CI.replace(DISPATCHABLE, "on: [pull_request]\n")
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(ci))
+        self.assertEqual(rules(findings), [NO_DISPATCH_TRIGGER])
+        self.assertIn("ci.yml", findings[0].message)
+
+    def test_required_job_skipped_on_dispatch_is_flagged(self) -> None:
+        workflow = DISPATCHABLE + """
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+  renovate-verify:
+    needs: [build]
+"""
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
+        self.assertEqual(rules(findings), [SKIPPED_ON_DISPATCH])
+        self.assertIn("'build'", findings[0].message)
+
+    def test_required_job_that_also_runs_on_dispatch_is_allowed(self) -> None:
+        workflow = DISPATCHABLE + """
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+  renovate-verify:
+    needs: [build]
+"""
+        self.assertEqual(check_repo("r", AUBE_CONFIG, aube_repo(workflow)), [])
 
     def test_aube_repo_without_verify_twin_is_flagged(self) -> None:
-        workflow = "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
-        self.assertEqual(rules(check_repo("r", AUBE_CONFIG, [workflow])), [MISSING_TWIN])
+        workflow = DISPATCHABLE + "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
+        self.assertEqual(rules(findings), [MISSING_TWIN])
 
-    def test_repo_without_aube_lock_needs_no_twin(self) -> None:
+    def test_repo_without_aube_lock_needs_no_twin_or_dispatch(self) -> None:
         cfg = {"checks": ["ci"], "skip": False, "aube_lock": False}
-        workflow = "jobs:\n  ci:\n    runs-on: ubuntu-latest\n"
-        self.assertEqual(check_repo("r", cfg, [workflow]), [])
+        workflow = "on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n"
+        self.assertEqual(check_repo("r", cfg, {"ci.yml": workflow}), [])
 
 
 SHA = "a" * 40
@@ -218,7 +294,8 @@ class FloatingPinTests(unittest.TestCase):
         self.assertIn("actions/cache", findings[0].message)
 
     def test_repo_check_includes_floating_pins(self) -> None:
-        findings = check_repo("r", AUBE_CONFIG, [HEALTHY_CI, PINNED_WORKFLOW])
+        workflows = {**aube_repo(HEALTHY_CI), "pinned.yml": PINNED_WORKFLOW}
+        findings = check_repo("r", AUBE_CONFIG, workflows)
         self.assertEqual(rules(findings), [FLOATING_PIN] * 2)
 
 
@@ -236,7 +313,7 @@ class FleetChecks(unittest.TestCase):
         self.assertEqual(check_fleet(["a"], skipped, FakeSource(private=["a"])), [])
 
     def test_each_repo_is_checked_against_its_own_workflows(self) -> None:
-        source = FakeSource({"good": [HEALTHY_CI], "bad": [GUARDED_CI]})
+        source = FakeSource({"good": aube_repo(HEALTHY_CI), "bad": aube_repo(GUARDED_CI)})
         rulesets = {"good": AUBE_CONFIG, "bad": AUBE_CONFIG}
         findings = check_fleet(["good", "bad"], rulesets, source)
         self.assertEqual([f.repo for f in findings], ["bad"])
@@ -268,12 +345,12 @@ class MainTests(unittest.TestCase):
 
     def test_exit_status_is_zero_when_clear(self) -> None:
         rulesets = "repos:\n  a:\n    checks: [renovate-verify, build]\n"
-        status = self.run_main("repos: [a]\n", rulesets, FakeSource({"a": [HEALTHY_CI]}))
+        status = self.run_main("repos: [a]\n", rulesets, FakeSource({"a": aube_repo(HEALTHY_CI)}))
         self.assertEqual(status, 0)
 
     def test_exit_status_is_one_with_findings(self) -> None:
         rulesets = "repos:\n  a:\n    checks: [renovate-verify, build]\n"
-        status = self.run_main("repos: [a]\n", rulesets, FakeSource({"a": [GUARDED_CI]}))
+        status = self.run_main("repos: [a]\n", rulesets, FakeSource({"a": aube_repo(GUARDED_CI)}))
         self.assertEqual(status, 1)
 
 
