@@ -10,11 +10,11 @@ It keeps Renovate membership, merge-gate rulesets, and default repository settin
 
 Edit the YAML, merge to `main`, and confirm the matching sync workflow is green:
 
-| Change | File | Workflow |
-| --- | --- | --- |
-| Mend repository access | [`renovate/repos.yaml`](renovate/repos.yaml) | **sync-renovate-repos** |
-| Required CI checks | [`renovate/rulesets.yaml`](renovate/rulesets.yaml) | **sync-ci-rulesets** |
-| Account-wide repo defaults | [`settings/repos.yaml`](settings/repos.yaml) | **sync-repo-settings** |
+| Change                     | File                                               | Workflow                |
+| -------------------------- | -------------------------------------------------- | ----------------------- |
+| Mend repository access     | [`renovate/repos.yaml`](renovate/repos.yaml)       | **sync-renovate-repos** |
+| Required CI checks         | [`renovate/rulesets.yaml`](renovate/rulesets.yaml) | **sync-ci-rulesets**    |
+| Account-wide repo defaults | [`settings/repos.yaml`](settings/repos.yaml)       | **sync-repo-settings**  |
 
 Keep `repos:` in `renovate/repos.yaml` alphabetical. The membership sync adds missing repos and removes extras. [`settings/repos.yaml`](settings/repos.yaml) applies `delete_branch_on_merge`, `allow_update_branch`, and `allow_auto_merge` to every non-archived repository; private repos skip unsupported auto-merge.
 
