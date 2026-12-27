@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+DEFAULT_BRANCH = "~DEFAULT_BRANCH"
+
 DEFAULT_BYPASS_ACTORS: list[dict[str, Any]] = [
     {
         "actor_id": None,
@@ -32,7 +34,7 @@ def parse_rulesets(path: Path) -> dict[str, Any]:
 
     return {
         "ruleset_name": raw.get("ruleset_name") or "require-ci-clean-build",
-        "target_branch": raw.get("target_branch") or "main",
+        "target_branch": raw.get("target_branch") or DEFAULT_BRANCH,
         "bypass_actors": (
             [dict(actor) for actor in DEFAULT_BYPASS_ACTORS]
             if bypass is None
@@ -55,15 +57,20 @@ def _normalise_bypass_actor(actor: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def ref_name_pattern(target_branch: str) -> str:
+    if target_branch == DEFAULT_BRANCH:
+        return target_branch
+    return f"refs/heads/{target_branch}"
+
+
 def ruleset_body(plan: dict[str, Any], checks: list[str]) -> dict[str, Any]:
-    target_branch = plan["target_branch"]
     return {
         "name": plan["ruleset_name"],
         "target": "branch",
         "enforcement": "active",
         "conditions": {
             "ref_name": {
-                "include": [f"refs/heads/{target_branch}"],
+                "include": [ref_name_pattern(plan["target_branch"])],
                 "exclude": [],
             }
         },

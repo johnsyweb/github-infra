@@ -12,7 +12,9 @@
 # Private repos without GitHub Pro cannot use repository rulesets — set skip.
 
 ruleset_name: require-ci-clean-build
-target_branch: main
+# ~DEFAULT_BRANCH follows each repository's default branch (main, or master on
+# forks such as running-challenges). A named branch becomes refs/heads/<name>.
+target_branch: "~DEFAULT_BRANCH"
 # GitHub treats a skipped required check as passing. Require every job that
 # actually runs, not only an aggregator such as `build`: if `lint` fails,
 # `build` is skipped and a ruleset that names only `build` still lets the

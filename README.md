@@ -10,17 +10,17 @@ It keeps Renovate membership, merge-gate rulesets, and default repository settin
 
 Edit the YAML, merge to `main`, and confirm the matching sync workflow is green:
 
-| Change | File | Workflow |
-| --- | --- | --- |
-| Mend repository access | [`renovate/repos.yaml`](renovate/repos.yaml) | **sync-renovate-repos** |
-| Required CI checks | [`renovate/rulesets.yaml`](renovate/rulesets.yaml) | **sync-ci-rulesets** |
-| Account-wide repo defaults | [`settings/repos.yaml`](settings/repos.yaml) | **sync-repo-settings** |
+| Change                     | File                                               | Workflow                |
+| -------------------------- | -------------------------------------------------- | ----------------------- |
+| Mend repository access     | [`renovate/repos.yaml`](renovate/repos.yaml)       | **sync-renovate-repos** |
+| Required CI checks         | [`renovate/rulesets.yaml`](renovate/rulesets.yaml) | **sync-ci-rulesets**    |
+| Account-wide repo defaults | [`settings/repos.yaml`](settings/repos.yaml)       | **sync-repo-settings**  |
 
 Keep `repos:` in `renovate/repos.yaml` alphabetical. The membership sync adds missing repos and removes extras. [`settings/repos.yaml`](settings/repos.yaml) applies `delete_branch_on_merge`, `allow_update_branch`, and `allow_auto_merge` to every non-archived repository; private repos skip unsupported auto-merge.
 
 Aube consumers must require `renovate-verify` plus every CI job that actually runs. GitHub treats a skipped required check as passing, so a ruleset that names only `build` still merges when `lint` fails and `build` is skipped. Each of those repos also needs a `renovate-verify` job on ordinary pull requests; aube-lock publishes that name only on `renovate/**`. Repos with no aube lockfile set `aube_lock: false` and omit `renovate-verify`; this repo requires `test`. Private repos that cannot use rulesets set `skip: true`.
 
-Required checks must be up to date with `main`. Write deploy keys can bypass the ruleset; `GITHUB_TOKEN` cannot. If `bypass_actors` is omitted, sync still applies the DeployKey bypass.
+Rulesets target each repository's default branch (`~DEFAULT_BRANCH`), and required checks must be up to date with it. Write deploy keys can bypass the ruleset; `GITHUB_TOKEN` cannot. If `bypass_actors` is omitted, sync still applies the DeployKey bypass.
 
 ## Help
 

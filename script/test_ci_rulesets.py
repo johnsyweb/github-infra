@@ -37,11 +37,35 @@ class RulesetBodyTests(unittest.TestCase):
         )
         self.assertEqual(body["name"], "require-ci-clean-build")
         self.assertEqual(
-            body["conditions"]["ref_name"]["include"], ["refs/heads/main"]
+            body["conditions"]["ref_name"]["include"], ["~DEFAULT_BRANCH"]
         )
         self.assertTrue(
             body["rules"][0]["parameters"]["strict_required_status_checks_policy"]
         )
+
+    def test_named_target_branch_is_a_full_ref(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
+            fh.write("target_branch: main\nrepos: {}\n")
+            path = Path(fh.name)
+        try:
+            body = ruleset_body(parse_rulesets(path), [])
+            self.assertEqual(
+                body["conditions"]["ref_name"]["include"], ["refs/heads/main"]
+            )
+        finally:
+            path.unlink()
+
+    def test_omitted_target_branch_defaults_to_each_default_branch(self) -> None:
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
+            fh.write("repos: {}\n")
+            path = Path(fh.name)
+        try:
+            body = ruleset_body(parse_rulesets(path), [])
+            self.assertEqual(
+                body["conditions"]["ref_name"]["include"], ["~DEFAULT_BRANCH"]
+            )
+        finally:
+            path.unlink()
 
     def test_omitted_bypass_actors_default_to_deploy_key(self) -> None:
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as fh:
