@@ -210,8 +210,14 @@ def check_skipped_on_dispatch(
             "starts CI after a lockfile commit; GitHub treats a skipped check as passing",
         )
         for job in chain
-        if PULL_REQUEST_ONLY.search(job.condition)
+        if runs_only_on_pull_requests(job)
     ]
+
+
+def runs_only_on_pull_requests(job: Job) -> bool:
+    return bool(PULL_REQUEST_ONLY.search(job.condition)) and (
+        "workflow_dispatch" not in job.condition
+    )
 
 
 def check_published(repo: str, jobs: list[Job], checks: list[str]) -> list[Finding]:

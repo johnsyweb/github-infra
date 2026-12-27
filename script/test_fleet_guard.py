@@ -237,6 +237,16 @@ jobs:
         self.assertEqual(rules(findings), [SKIPPED_ON_DISPATCH])
         self.assertIn("'build'", findings[0].message)
 
+    def test_required_job_that_also_runs_on_dispatch_is_allowed(self) -> None:
+        workflow = DISPATCHABLE + """
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+  renovate-verify:
+    needs: [build]
+"""
+        self.assertEqual(check_repo("r", AUBE_CONFIG, aube_repo(workflow)), [])
+
     def test_aube_repo_without_verify_twin_is_flagged(self) -> None:
         workflow = DISPATCHABLE + "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
         findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
