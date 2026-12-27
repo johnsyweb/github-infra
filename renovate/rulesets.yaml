@@ -3,7 +3,8 @@
 # publishes that name on renovate/** pushes; consumer CI must also publish a
 # job with the same name on non-Renovate pull requests (after its real
 # checks), or those PRs stay blocked forever. Other required names are the
-# consumer's CI jobs, from workflows listed in its aube-lock `ci_workflows`.
+# consumer's pull request CI jobs, which aube-lock approves after a lockfile
+# commit.
 #
 # Repos without an aube lockfile set `aube_lock: false` and omit renovate-verify;
 # they must still list at least one required check.
