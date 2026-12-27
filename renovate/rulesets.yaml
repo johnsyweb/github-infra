@@ -140,6 +140,11 @@ repos:
       - lint-test
       - lighthouse
       - validate-html
+  running-challenges:
+    # ci aggregates the UI Testing country matrix.
+    checks:
+      - renovate-verify
+      - ci
   speedtest-analysis:
     checks:
       - renovate-verify
