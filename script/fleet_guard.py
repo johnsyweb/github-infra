@@ -1,8 +1,10 @@
 """Check that fleet repos' workflows honour the merge gates in renovate/rulesets.yaml.
 
 GitHub treats a skipped required check as passing, so a required job that does
-not run — on Renovate pull requests, or because a needed job failed — can let
-auto-merge fire while CI is red.
+not run — on Renovate pull requests, on aube-lock's workflow_dispatch after a
+lockfile commit, or because a needed job failed — can let a pull request merge
+while CI is red. A copy of a required check published before the real CI has
+finished does the same, so aube-lock must start the real CI instead.
 """
 
 from __future__ import annotations
@@ -27,10 +29,16 @@ VERIFY_CHECK = "renovate-verify"
 EXPRESSION = re.compile(r"\$\{\{.*?\}\}")
 PINNED_ACTION = re.compile(r"\buses:\s*(\S+?)@[0-9a-f]{40}\s*#\s*(\S+)")
 FULL_SEMVER = re.compile(r"v?\d+\.\d+\.\d+")
+PULL_REQUEST_ONLY = re.compile(r"github\.event_name\s*==\s*['\"]pull_request['\"]")
+AUBE_LOCK_WORKFLOW = "/aube-lock.yml@"
 
 SKIPPED_ON_RENOVATE = "skipped-on-renovate"
+SKIPPED_ON_DISPATCH = "skipped-on-dispatch"
 SKIPPED_WHEN_NEEDED = "skipped-when-needed-fails"
 UNPUBLISHED_CHECK = "unpublished-check"
+COPIED_CHECKS = "copies-required-checks"
+UNDISPATCHED = "not-started-after-lock-commit"
+NO_DISPATCH_TRIGGER = "no-workflow-dispatch"
 MISSING_TWIN = "missing-verify-twin"
 UNPROTECTED = "unprotected"
 PUBLIC_SKIP = "public-repo-skipped"
@@ -43,7 +51,16 @@ class Job:
     name: str
     condition: str
     needs: tuple[str, ...]
-    published_checks: tuple[str, ...]
+    uses: str
+    dispatched_workflows: tuple[str, ...]
+    copied_checks: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Workflow:
+    path: str
+    triggers: tuple[str, ...]
+    jobs: tuple[Job, ...]
 
 
 @dataclass(frozen=True)
@@ -57,24 +74,37 @@ class Finding:
 
 
 class Source(Protocol):
-    def workflows(self, repo: str) -> list[str]: ...
+    def workflows(self, repo: str) -> dict[str, str]: ...
 
     def is_private(self, repo: str) -> bool: ...
 
 
-def parse_jobs(workflow_text: str) -> list[Job]:
+def parse_workflow(path: str, workflow_text: str) -> Workflow:
     raw = yaml.safe_load(workflow_text) or {}
     jobs = raw.get("jobs") or {}
-    return [_parse_job(key, body or {}) for key, body in jobs.items()]
+    return Workflow(
+        path=path,
+        triggers=tuple(_triggers(raw)),
+        jobs=tuple(_parse_job(key, body or {}) for key, body in jobs.items()),
+    )
+
+
+def _triggers(raw: dict[Any, Any]) -> list[str]:
+    yaml_1_1_reads_on_as_true = True
+    on = raw.get("on", raw.get(yaml_1_1_reads_on_as_true))
+    return list(on) if isinstance(on, dict) else _as_list(on)
 
 
 def _parse_job(key: str, body: dict[str, Any]) -> Job:
+    inputs = body.get("with") or {}
     return Job(
         key=key,
         name=str(body.get("name") or key),
         condition=str(body.get("if") or ""),
         needs=tuple(_as_list(body.get("needs"))),
-        published_checks=tuple(_published_checks(body)),
+        uses=str(body.get("uses") or ""),
+        dispatched_workflows=tuple(_lines(inputs.get("ci_workflows"))),
+        copied_checks=tuple(_lines(inputs.get("status_check_names"))),
     )
 
 
@@ -84,9 +114,8 @@ def _as_list(value: Any) -> list[str]:
     return [value] if isinstance(value, str) else list(value)
 
 
-def _published_checks(body: dict[str, Any]) -> list[str]:
-    names = (body.get("with") or {}).get("status_check_names") or ""
-    return [line.strip() for line in str(names).splitlines() if line.strip()]
+def _lines(value: Any) -> list[str]:
+    return [line.strip() for line in str(value or "").splitlines() if line.strip()]
 
 
 def name_pattern(job_name: str) -> re.Pattern[str]:
@@ -166,19 +195,86 @@ def check_skipped_on_renovate(repo: str, jobs: list[Job], checks: list[str]) -> 
     ]
 
 
-def check_published(repo: str, jobs: list[Job], checks: list[str]) -> list[Finding]:
-    published = {name for job in jobs for name in job.published_checks}
+def check_skipped_on_dispatch(
+    repo: str, jobs: list[Job], cfg: dict[str, Any]
+) -> list[Finding]:
+    if not cfg["aube_lock"]:
+        return []
+    gated = [c for c in cfg["checks"] if c != VERIFY_CHECK]
+    chain = with_dependencies(jobs, required_jobs(jobs, gated))
     return [
         Finding(
             repo,
-            UNPUBLISHED_CHECK,
-            f"required check '{check}' is neither a job nor an aube-lock status_check_names entry",
+            SKIPPED_ON_DISPATCH,
+            f"job '{job.key}' runs only on pull_request, so it is skipped when aube-lock "
+            "starts CI after a lockfile commit; GitHub treats a skipped check as passing",
         )
-        for check in checks
-        if check != VERIFY_CHECK
-        and check not in published
-        and not any(produces(job, check) for job in jobs)
+        for job in chain
+        if PULL_REQUEST_ONLY.search(job.condition)
     ]
+
+
+def check_published(repo: str, jobs: list[Job], checks: list[str]) -> list[Finding]:
+    return [
+        Finding(repo, UNPUBLISHED_CHECK, f"required check '{check}' is not produced by any job")
+        for check in checks
+        if check != VERIFY_CHECK and not any(produces(job, check) for job in jobs)
+    ]
+
+
+def calls_aube_lock(job: Job) -> bool:
+    return AUBE_LOCK_WORKFLOW in job.uses
+
+
+def check_copied_checks(repo: str, jobs: list[Job]) -> list[Finding]:
+    return [
+        Finding(
+            repo,
+            COPIED_CHECKS,
+            f"'{job.key}' calls an aube-lock that publishes copies of required checks, "
+            "which can pass before the real CI finishes; bump the pin and pass ci_workflows",
+        )
+        for job in jobs
+        if calls_aube_lock(job) and (job.copied_checks or not job.dispatched_workflows)
+    ]
+
+
+def check_dispatched(
+    repo: str, workflows: list[Workflow], cfg: dict[str, Any]
+) -> list[Finding]:
+    jobs = [job for workflow in workflows for job in workflow.jobs]
+    dispatched = {path for job in jobs for path in job.dispatched_workflows}
+    if not cfg["aube_lock"] or not dispatched:
+        return []
+    return _undispatched_checks(repo, workflows, cfg["checks"], dispatched) + [
+        Finding(
+            repo,
+            NO_DISPATCH_TRIGGER,
+            f"{workflow.path} is in aube-lock ci_workflows but has no workflow_dispatch "
+            "trigger, so aube-lock cannot start it",
+        )
+        for workflow in workflows
+        if workflow.path in dispatched and "workflow_dispatch" not in workflow.triggers
+    ]
+
+
+def _undispatched_checks(
+    repo: str, workflows: list[Workflow], checks: list[str], dispatched: set[str]
+) -> list[Finding]:
+    findings: list[Finding] = []
+    for check in checks:
+        sources = [w.path for w in workflows if any(produces(j, check) for j in w.jobs)]
+        if check == VERIFY_CHECK or not sources or dispatched.intersection(sources):
+            continue
+        findings.append(
+            Finding(
+                repo,
+                UNDISPATCHED,
+                f"required check '{check}' comes from {', '.join(sources)}, which "
+                "aube-lock does not start after a lockfile commit; add it to ci_workflows",
+            )
+        )
+    return findings
 
 
 def check_verify_twin(repo: str, jobs: list[Job], cfg: dict[str, Any]) -> list[Finding]:
@@ -211,14 +307,20 @@ def check_floating_pins(repo: str, workflow_texts: list[str]) -> list[Finding]:
     ]
 
 
-def check_repo(repo: str, cfg: dict[str, Any], workflow_texts: list[str]) -> list[Finding]:
-    jobs = [job for text in workflow_texts for job in parse_jobs(text)]
+def check_repo(
+    repo: str, cfg: dict[str, Any], workflow_texts: dict[str, str]
+) -> list[Finding]:
+    workflows = [parse_workflow(path, text) for path, text in workflow_texts.items()]
+    jobs = [job for workflow in workflows for job in workflow.jobs]
     return (
         check_skipped_on_renovate(repo, jobs, cfg["checks"])
+        + check_skipped_on_dispatch(repo, jobs, cfg)
         + check_skipped_when_needed_fails(repo, jobs, cfg["checks"])
         + check_published(repo, jobs, cfg["checks"])
+        + check_copied_checks(repo, jobs)
+        + check_dispatched(repo, workflows, cfg)
         + check_verify_twin(repo, jobs, cfg)
-        + check_floating_pins(repo, workflow_texts)
+        + check_floating_pins(repo, list(workflow_texts.values()))
     )
 
 
@@ -262,15 +364,15 @@ class GitHubCli:
     def __init__(self, owner: str) -> None:
         self.owner = owner
 
-    def workflows(self, repo: str) -> list[str]:
+    def workflows(self, repo: str) -> dict[str, str]:
         listing = self._api(f"repos/{self.owner}/{repo}/contents/.github/workflows")
         if listing is None:
-            return []
-        return [
-            self._file_text(item["url"])
+            return {}
+        return {
+            item["name"]: self._file_text(item["url"])
             for item in listing
             if item["name"].endswith((".yml", ".yaml"))
-        ]
+        }
 
     def is_private(self, repo: str) -> bool:
         return bool(self._api(f"repos/{self.owner}/{repo}")["private"])
