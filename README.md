@@ -20,7 +20,7 @@ Keep `repos:` in `renovate/repos.yaml` alphabetical. The membership sync adds mi
 
 Aube consumers must require `renovate-verify` plus every CI job that actually runs. GitHub treats a skipped required check as passing, so a ruleset that names only `build` still merges when `lint` fails and `build` is skipped. Each of those repos also needs a `renovate-verify` job on ordinary pull requests; aube-lock publishes that name only on `renovate/**`. Repos with no aube lockfile set `aube_lock: false` and omit `renovate-verify`; this repo requires `test`. Private repos that cannot use rulesets set `skip: true`.
 
-Required checks must be up to date with `main`. Write deploy keys can bypass the ruleset; `GITHUB_TOKEN` cannot. If `bypass_actors` is omitted, sync still applies the DeployKey bypass.
+Rulesets target each repository's default branch (`~DEFAULT_BRANCH`), and required checks must be up to date with it. Write deploy keys can bypass the ruleset; `GITHUB_TOKEN` cannot. If `bypass_actors` is omitted, sync still applies the DeployKey bypass.
 
 ## Help
 
