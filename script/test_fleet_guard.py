@@ -11,15 +11,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fleet_guard
 from fleet_guard import (
-    COPIED_CHECKS,
     FLOATING_PIN,
     MISSING_TWIN,
-    NO_DISPATCH_TRIGGER,
+    OUTDATED_AUBE_LOCK,
     PUBLIC_SKIP,
-    SKIPPED_ON_DISPATCH,
     SKIPPED_ON_RENOVATE,
     SKIPPED_WHEN_NEEDED,
-    UNDISPATCHED,
     UNPROTECTED,
     UNPUBLISHED_CHECK,
     Finding,
@@ -34,9 +31,9 @@ from fleet_guard import (
 
 AUBE_CONFIG = {"checks": ["renovate-verify", "build"], "skip": False, "aube_lock": True}
 
-DISPATCHABLE = "on: [pull_request, workflow_dispatch]\n"
+PULL_REQUESTS = "on: [pull_request]\n"
 
-HEALTHY_CI = DISPATCHABLE + """
+HEALTHY_CI = PULL_REQUESTS + """
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,7 +42,7 @@ jobs:
     needs: [build]
 """
 
-GUARDED_CI = DISPATCHABLE + """
+GUARDED_CI = PULL_REQUESTS + """
 jobs:
   build:
     if: ${{ !startsWith(github.head_ref, 'renovate/') }}
@@ -57,6 +54,14 @@ AUBE_LOCK = """
 on:
   push:
     branches: ['renovate/**']
+jobs:
+  aube-lock:
+    uses: johnsyweb/renovate-config/.github/workflows/aube-lock.yml@abc
+    with:
+      verify_command: ./script/cibuild
+"""
+
+DISPATCHING_AUBE_LOCK = """
 jobs:
   aube-lock:
     uses: johnsyweb/renovate-config/.github/workflows/aube-lock.yml@abc
@@ -98,35 +103,30 @@ class FakeSource:
 
 class ParseTests(unittest.TestCase):
     def test_reads_job_name_condition_and_needs(self) -> None:
-        jobs = {j.key: j for j in parse_workflow("ci.yml", HEALTHY_CI).jobs}
+        jobs = {j.key: j for j in parse_workflow(HEALTHY_CI)}
         self.assertEqual(jobs["renovate-verify"].needs, ("build",))
         self.assertIn("renovate/", jobs["renovate-verify"].condition)
 
-    def test_reads_the_workflows_aube_lock_dispatches(self) -> None:
-        job = parse_workflow("aube-lock.yml", AUBE_LOCK).jobs[0]
-        self.assertEqual(job.dispatched_workflows, ("ci.yml",))
+    def test_current_aube_lock_passes_no_retired_inputs(self) -> None:
+        job = parse_workflow(AUBE_LOCK)[0]
+        self.assertEqual(job.retired_inputs, ())
         self.assertIn("aube-lock.yml@", job.uses)
 
-    def test_reads_the_checks_an_old_aube_lock_copies(self) -> None:
-        job = parse_workflow("aube-lock.yml", COPYING_AUBE_LOCK).jobs[0]
-        self.assertEqual(job.copied_checks, ("build", "lint-test"))
-
-    def test_reads_triggers_in_every_form(self) -> None:
-        self.assertEqual(
-            parse_workflow("a", DISPATCHABLE).triggers, ("pull_request", "workflow_dispatch")
-        )
-        self.assertEqual(parse_workflow("a", "on: push\n").triggers, ("push",))
-        self.assertEqual(parse_workflow("a", AUBE_LOCK).triggers, ("push",))
+    def test_reads_the_retired_inputs_an_old_aube_lock_takes(self) -> None:
+        copying = parse_workflow(COPYING_AUBE_LOCK)[0]
+        dispatching = parse_workflow(DISPATCHING_AUBE_LOCK)[0]
+        self.assertEqual(copying.retired_inputs, ("status_check_names",))
+        self.assertEqual(dispatching.retired_inputs, ("ci_workflows",))
 
     def test_string_needs_is_a_single_dependency(self) -> None:
-        jobs = {j.key: j for j in parse_workflow("ci.yml", GUARDED_CI).jobs}
+        jobs = {j.key: j for j in parse_workflow(GUARDED_CI)}
         self.assertEqual(jobs["renovate-verify"].needs, ("build",))
 
     def test_workflow_without_jobs_has_none(self) -> None:
-        self.assertEqual(parse_workflow("a", "name: empty\n").jobs, ())
+        self.assertEqual(parse_workflow("name: empty\n"), ())
 
     def test_display_name_overrides_key(self) -> None:
-        job = parse_workflow("a", "jobs:\n  ci:\n    name: Lint and test\n").jobs[0]
+        job = parse_workflow("jobs:\n  ci:\n    name: Lint and test\n")[0]
         self.assertEqual((job.key, job.name), ("ci", "Lint and test"))
 
     def test_matrix_expressions_match_any_value(self) -> None:
@@ -144,7 +144,7 @@ class RepoChecks(unittest.TestCase):
         self.assertIn("'build'", findings[0].message)
 
     def test_dependency_of_a_required_job_skipped_on_renovate_is_flagged(self) -> None:
-        workflow = DISPATCHABLE + """
+        workflow = PULL_REQUESTS + """
 jobs:
   setup:
     if: github.actor != 'renovate[bot]'
@@ -159,7 +159,7 @@ jobs:
         self.assertIn("'setup'", findings[1].message)
 
     def test_required_aggregator_whose_needed_job_is_not_required_is_flagged(self) -> None:
-        workflow = DISPATCHABLE + """
+        workflow = PULL_REQUESTS + """
 jobs:
   lint:
   build:
@@ -174,7 +174,7 @@ jobs:
 
     def test_requiring_the_needed_job_closes_the_skip_gap(self) -> None:
         cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "lint", "build"]}
-        workflow = DISPATCHABLE + """
+        workflow = PULL_REQUESTS + """
 jobs:
   lint:
   build:
@@ -205,54 +205,30 @@ jobs:
     def test_copies_of_required_checks_do_not_count_and_are_flagged(self) -> None:
         cfg = {**AUBE_CONFIG, "checks": ["renovate-verify", "build", "lint-test"]}
         findings = check_repo("r", cfg, aube_repo(HEALTHY_CI, COPYING_AUBE_LOCK))
-        self.assertEqual(rules(findings), [UNPUBLISHED_CHECK, COPIED_CHECKS])
+        self.assertEqual(rules(findings), [UNPUBLISHED_CHECK, OUTDATED_AUBE_LOCK])
         self.assertIn("lint-test", findings[0].message)
 
-    def test_aube_lock_without_ci_workflows_is_flagged(self) -> None:
-        old = "jobs:\n  aube-lock:\n    uses: o/renovate-config/.github/workflows/aube-lock.yml@abc\n"
-        findings = check_repo("r", AUBE_CONFIG, aube_repo(HEALTHY_CI, old))
-        self.assertEqual(rules(findings), [COPIED_CHECKS])
+    def test_aube_lock_that_dispatches_ci_is_flagged(self) -> None:
+        findings = check_repo("r", AUBE_CONFIG, aube_repo(HEALTHY_CI, DISPATCHING_AUBE_LOCK))
+        self.assertEqual(rules(findings), [OUTDATED_AUBE_LOCK])
+        self.assertIn("ci_workflows", findings[0].message)
 
-    def test_required_check_from_a_workflow_aube_lock_does_not_start_is_flagged(self) -> None:
-        workflows = {**aube_repo(DISPATCHABLE), "build.yml": HEALTHY_CI}
-        findings = check_repo("r", AUBE_CONFIG, workflows)
-        self.assertEqual(rules(findings), [UNDISPATCHED])
-        self.assertIn("build.yml", findings[0].message)
-
-    def test_dispatched_workflow_without_a_dispatch_trigger_is_flagged(self) -> None:
-        ci = HEALTHY_CI.replace(DISPATCHABLE, "on: [pull_request]\n")
-        findings = check_repo("r", AUBE_CONFIG, aube_repo(ci))
-        self.assertEqual(rules(findings), [NO_DISPATCH_TRIGGER])
-        self.assertIn("ci.yml", findings[0].message)
-
-    def test_required_job_skipped_on_dispatch_is_flagged(self) -> None:
-        workflow = DISPATCHABLE + """
+    def test_required_job_that_runs_only_on_pull_requests_is_allowed(self) -> None:
+        workflow = PULL_REQUESTS + """
 jobs:
   build:
     if: github.event_name == 'pull_request'
   renovate-verify:
     needs: [build]
 """
-        findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
-        self.assertEqual(rules(findings), [SKIPPED_ON_DISPATCH])
-        self.assertIn("'build'", findings[0].message)
-
-    def test_required_job_that_also_runs_on_dispatch_is_allowed(self) -> None:
-        workflow = DISPATCHABLE + """
-jobs:
-  build:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-  renovate-verify:
-    needs: [build]
-"""
         self.assertEqual(check_repo("r", AUBE_CONFIG, aube_repo(workflow)), [])
 
     def test_aube_repo_without_verify_twin_is_flagged(self) -> None:
-        workflow = DISPATCHABLE + "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
+        workflow = PULL_REQUESTS + "jobs:\n  build:\n    runs-on: ubuntu-latest\n"
         findings = check_repo("r", AUBE_CONFIG, aube_repo(workflow))
         self.assertEqual(rules(findings), [MISSING_TWIN])
 
-    def test_repo_without_aube_lock_needs_no_twin_or_dispatch(self) -> None:
+    def test_repo_without_aube_lock_needs_no_twin(self) -> None:
         cfg = {"checks": ["ci"], "skip": False, "aube_lock": False}
         workflow = "on: push\njobs:\n  ci:\n    runs-on: ubuntu-latest\n"
         self.assertEqual(check_repo("r", cfg, {"ci.yml": workflow}), [])

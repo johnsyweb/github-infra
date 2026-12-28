@@ -52,7 +52,7 @@ DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
 
 CI syncs mint a one-hour token from the fleet admin App. Local syncs use your `gh` login.
 
-**fleet-guard** reads each fleet repo’s workflows and fails when a required job is skipped on Renovate pull requests, on aube-lock’s `workflow_dispatch`, or after a needed job fails; a required check is not produced by any job; aube-lock publishes copies of required checks instead of starting the real CI (`ci_workflows`); a workflow in `ci_workflows` has no `workflow_dispatch` trigger or another workflow produces a required check that aube-lock never starts; an aube repo has no `renovate-verify` twin; an action is pinned with a floating comment such as `# v6`, or a fleet repo is missing a ruleset entry. It runs Mondays 09:00 Australia/Sydney and on pull requests that touch `renovate/`, `requirements.txt`, or the guard itself.
+**fleet-guard** reads each fleet repo’s workflows and fails when a required job is skipped on Renovate pull requests or after a needed job fails; a required check is not produced by any job; a repo pins an old aube-lock, one that still takes `status_check_names` (copies of required checks) or `ci_workflows` (CI started with `workflow_dispatch`, which isn’t linked to the pull request), instead of approving the pull request’s own CI after a lockfile commit; an aube repo has no `renovate-verify` twin; an action is pinned with a floating comment such as `# v6`, or a fleet repo is missing a ruleset entry. It runs Mondays 09:00 Australia/Sydney and on pull requests that touch `renovate/`, `requirements.txt`, or the guard itself.
 
 First-time account setup:
 
