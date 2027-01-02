@@ -42,6 +42,7 @@ class FakeGitHub:
         self.forks = set(forks)
         self.patches = []
         self.topic_puts = []
+        self.fail_writes = set()
 
     def list_syncable_repos(self, owner):
         names = [
@@ -58,10 +59,16 @@ class FakeGitHub:
         return self.files.get(full_name.split("/", 1)[1])
 
     def patch_repo(self, full_name, changes):
+        name = full_name.split("/", 1)[1]
+        if name in self.fail_writes:
+            raise RuntimeError(
+                f"gh api -X PATCH repos/{full_name} --input -: "
+                "gh: Resource not accessible by integration (HTTP 403)"
+            )
         self.patches.append((full_name, changes))
-        repo = dict(self.repos[full_name.split("/", 1)[1]])
+        repo = dict(self.repos[name])
         repo.update(changes)
-        self.repos[full_name.split("/", 1)[1]] = repo
+        self.repos[name] = repo
         return repo
 
     def replace_topics(self, full_name, topics):
@@ -230,6 +237,30 @@ class SyncTests(unittest.TestCase):
         )
         self.assertIn("warning: o/missing has no .github/repo-metadata.yaml", err)
         self.assertIn("warning: invalid YAML in o/broken:", err)
+
+    def test_write_failure_does_not_stop_later_repos(self):
+        github = FakeGitHub(
+            {
+                "broken-write": repo(homepage=""),
+                "later": repo(description="old"),
+            },
+            {
+                "broken-write": VALID_YAML,
+                "later": VALID_YAML,
+            },
+        )
+        github.fail_writes = {"broken-write"}
+        counts, out, err = self.run_sync(github)
+        self.assertEqual(counts, Counter({FAILED: 1, UPDATED: 1}))
+        self.assertEqual(
+            github.patches,
+            [("o/later", {"description": "A Numbers Game Solver in TypeScript"})],
+        )
+        self.assertIn("HTTP 403", err)
+        self.assertIn(
+            "done: 1 updated, 0 already correct, 0 missing YAML, 1 not applied",
+            out,
+        )
 
     def test_summary_line_defaults_missing_counts_to_zero(self):
         self.assertEqual(

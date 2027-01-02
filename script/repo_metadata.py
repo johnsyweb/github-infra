@@ -136,7 +136,11 @@ def sync(github: GitHub, owner: str, dry_run: bool) -> Counter[str]:
     print(f"Checking {len(names)} syncable repositories under {owner}…")
     counts: Counter[str] = Counter()
     for name in names:
-        outcome = apply_to_repo(github, f"{owner}/{name}", dry_run)
+        full_name = f"{owner}/{name}"
+        try:
+            outcome = apply_to_repo(github, full_name, dry_run)
+        except RuntimeError as err:
+            outcome = Outcome(FAILED, str(err))
         counts[outcome.kind] += 1
         if outcome.kind in {FAILED, SKIPPED}:
             print(f"warning: {outcome.message}", file=sys.stderr)
@@ -209,8 +213,8 @@ class GitHubCli:
             err = result.stderr
             if "HTTP 404" in err or "Not Found" in err:
                 return None
-            raise SystemExit(
-                f"error: could not read {METADATA_PATH} from {full_name}: {err.strip()}"
+            raise RuntimeError(
+                f"could not read {METADATA_PATH} from {full_name}: {err.strip()}"
             )
         payload = json.loads(result.stdout)
         return base64.b64decode(payload["content"]).decode()
