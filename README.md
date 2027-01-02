@@ -10,13 +10,14 @@ It keeps Renovate membership, merge-gate rulesets, and default repository settin
 
 Edit the YAML, merge to `main`, and confirm the matching sync workflow is green:
 
-| Change                     | File                                               | Workflow                |
-| -------------------------- | -------------------------------------------------- | ----------------------- |
-| Mend repository access     | [`renovate/repos.yaml`](renovate/repos.yaml)       | **sync-renovate-repos** |
-| Required CI checks         | [`renovate/rulesets.yaml`](renovate/rulesets.yaml) | **sync-ci-rulesets**    |
-| Account-wide repo defaults | [`settings/repos.yaml`](settings/repos.yaml)       | **sync-repo-settings**  |
+| Change                        | File                                               | Workflow                |
+| ----------------------------- | -------------------------------------------------- | ----------------------- |
+| Mend repository access        | [`renovate/repos.yaml`](renovate/repos.yaml)       | **sync-renovate-repos** |
+| Required CI checks            | [`renovate/rulesets.yaml`](renovate/rulesets.yaml) | **sync-ci-rulesets**    |
+| Account-wide repo defaults    | [`settings/repos.yaml`](settings/repos.yaml)       | **sync-repo-settings**  |
+| Description, homepage, topics | each repo's `.github/repo-metadata.yaml`           | **sync-repo-metadata**  |
 
-Keep `repos:` in `renovate/repos.yaml` alphabetical. The membership sync adds missing repos and removes extras. [`settings/repos.yaml`](settings/repos.yaml) applies `delete_branch_on_merge`, `allow_update_branch`, and `allow_auto_merge` to every non-archived repository; private repos skip unsupported auto-merge.
+Keep `repos:` in `renovate/repos.yaml` alphabetical. The membership sync adds missing repos and removes extras. [`settings/repos.yaml`](settings/repos.yaml) applies `delete_branch_on_merge`, `allow_update_branch`, and `allow_auto_merge` to every non-archived repository; private repos skip unsupported auto-merge. **sync-repo-metadata** reads `.github/repo-metadata.yaml` from each non-fork, non-archived repository and writes description, homepage, and topics. Missing YAML is a warning; invalid YAML fails the job.
 
 Aube consumers must require `renovate-verify` plus every CI job that actually runs. GitHub treats a skipped required check as passing, so a ruleset that names only `build` still merges when `lint` fails and `build` is skipped. Each of those repos also needs a `renovate-verify` job on ordinary pull requests; aube-lock publishes that name only on `renovate/**`. Repos with no aube lockfile set `aube_lock: false` and omit `renovate-verify`; this repo requires `test`. Private repos that cannot use rulesets set `skip: true`.
 
@@ -32,7 +33,7 @@ Rulesets target each repository's default branch (`~DEFAULT_BRANCH`), and requir
 
 ## Development status
 
-Maintained. Covers Renovate membership, fleet CI rulesets, default repo settings, fleet-guard, the weekly Slack digest, and the weekly CCMenu artifact.
+Maintained. Covers Renovate membership, fleet CI rulesets, default repo settings, repository metadata, fleet-guard, the weekly Slack digest, and the weekly CCMenu artifact.
 
 ## Local development
 
@@ -46,6 +47,7 @@ python3 script/fleet_guard.py
 ./script/sync-renovate-repos
 ./script/sync-ci-rulesets
 DRY_RUN=1 ./script/sync-repo-settings
+DRY_RUN=1 ./script/sync-repo-metadata
 DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
 ./script/generate-ccmenu-pipelines
 ```
@@ -58,7 +60,7 @@ First-time account setup:
 
 1. Install [Mend Renovate](https://github.com/apps/renovate) on selected repositories.
 2. Put the installation id from `https://github.com/settings/installations/<id>` in `renovate/repos.yaml`. `GET /user/installations` rejects a normal `gh` token.
-3. Run `./script/setup-fleet-admin-app` to create the App (Administration write, installation repository access write, Metadata read), install it on all repositories, and store `FLEET_ADMIN_APP_CLIENT_ID` and `FLEET_ADMIN_APP_PRIVATE_KEY`.
+3. Run `./script/setup-fleet-admin-app` to create the App (Administration write, installation repository access write, Contents read, Metadata read), install it on all repositories, and store `FLEET_ADMIN_APP_CLIENT_ID` and `FLEET_ADMIN_APP_PRIVATE_KEY`. Contents read is required so **sync-repo-metadata** can fetch each repo's `.github/repo-metadata.yaml`.
 4. Run `./script/setup-weekly-open-items-digest` to store the read-only digest App credentials and `SLACK_WEBHOOK_URL`.
 
 To add a fleet repo: land its Renovate config (and aube-lock when it uses aube), list it in `renovate/repos.yaml`, add a `renovate/rulesets.yaml` entry, then merge. This repo extends the shared preset from [`.github/renovate.json`](.github/renovate.json).
@@ -71,7 +73,7 @@ Open a pull request that updates the YAML (and this README when the checklist ch
 
 ## Releasing
 
-There is no versioned release. Merging to `main` runs the matching sync workflow when its paths change. **sync-repo-settings** also runs Mondays 10:00 Australia/Sydney. Manual runs use **Actions → … → Run workflow**.
+There is no versioned release. Merging to `main` runs the matching sync workflow when its paths change. **sync-repo-settings** and **sync-repo-metadata** also run Mondays 10:00 Australia/Sydney. Manual runs use **Actions → … → Run workflow**.
 
 ## Observability
 
