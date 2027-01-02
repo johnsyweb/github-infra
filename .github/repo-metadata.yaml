@@ -1,0 +1,7 @@
+description: Declarative GitHub wiring for johnsyweb (Renovate membership, etc.)
+homepage: "https://github.com/johnsyweb/github-infra"
+topics:
+  - github
+  - renovate
+  - github-actions
+  - infrastructure-as-code
