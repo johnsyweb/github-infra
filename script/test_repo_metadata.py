@@ -2,11 +2,13 @@
 """Behaviour of the repository metadata sync, with GitHub faked."""
 
 import io
+import subprocess
 import sys
 import unittest
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from repo_metadata import (
@@ -14,7 +16,9 @@ from repo_metadata import (
     SKIPPED,
     UNCHANGED,
     UPDATED,
+    GitHubCli,
     apply_to_repo,
+    main,
     parse_metadata,
     summary_line,
     sync,
@@ -38,6 +42,7 @@ class FakeGitHub:
         self.forks = set(forks)
         self.patches = []
         self.topic_puts = []
+        self.fail_writes = set()
 
     def list_syncable_repos(self, owner):
         names = [
@@ -54,10 +59,16 @@ class FakeGitHub:
         return self.files.get(full_name.split("/", 1)[1])
 
     def patch_repo(self, full_name, changes):
+        name = full_name.split("/", 1)[1]
+        if name in self.fail_writes:
+            raise RuntimeError(
+                f"gh api -X PATCH repos/{full_name} --input -: "
+                "gh: Resource not accessible by integration (HTTP 403)"
+            )
         self.patches.append((full_name, changes))
-        repo = dict(self.repos[full_name.split("/", 1)[1]])
+        repo = dict(self.repos[name])
         repo.update(changes)
-        self.repos[full_name.split("/", 1)[1]] = repo
+        self.repos[name] = repo
         return repo
 
     def replace_topics(self, full_name, topics):
@@ -227,11 +238,66 @@ class SyncTests(unittest.TestCase):
         self.assertIn("warning: o/missing has no .github/repo-metadata.yaml", err)
         self.assertIn("warning: invalid YAML in o/broken:", err)
 
+    def test_write_failure_does_not_stop_later_repos(self):
+        github = FakeGitHub(
+            {
+                "broken-write": repo(homepage=""),
+                "later": repo(description="old"),
+            },
+            {
+                "broken-write": VALID_YAML,
+                "later": VALID_YAML,
+            },
+        )
+        github.fail_writes = {"broken-write"}
+        counts, out, err = self.run_sync(github)
+        self.assertEqual(counts, Counter({FAILED: 1, UPDATED: 1}))
+        self.assertEqual(
+            github.patches,
+            [("o/later", {"description": "A Numbers Game Solver in TypeScript"})],
+        )
+        self.assertIn("HTTP 403", err)
+        self.assertIn(
+            "done: 1 updated, 0 already correct, 0 missing YAML, 1 not applied",
+            out,
+        )
+
     def test_summary_line_defaults_missing_counts_to_zero(self):
         self.assertEqual(
             summary_line(Counter()),
             "done: 0 updated, 0 already correct, 0 missing YAML, 0 not applied",
         )
+
+
+class GitHubCliErrorTests(unittest.TestCase):
+    def test_failed_write_includes_github_response(self):
+        failed = subprocess.CompletedProcess(
+            args=["gh"],
+            returncode=1,
+            stdout='{"message":"Resource not accessible by integration"}',
+            stderr="gh: Resource not accessible by integration (HTTP 403)\n",
+        )
+        with patch("repo_metadata.subprocess.run", return_value=failed):
+            with self.assertRaises(RuntimeError) as raised:
+                GitHubCli().patch_repo(
+                    "o/totes-awks",
+                    {"homepage": "https://github.com/o/totes-awks"},
+                )
+        self.assertIn("HTTP 403", str(raised.exception))
+        self.assertIn("Resource not accessible by integration", str(raised.exception))
+
+    def test_main_prints_github_error_without_traceback(self):
+        err = io.StringIO()
+        with patch("repo_metadata.GitHubCli") as cli:
+            cli.return_value.list_syncable_repos.side_effect = RuntimeError(
+                "gh api -X PATCH repos/o/totes-awks --input -: "
+                "gh: Resource not accessible by integration (HTTP 403)"
+            )
+            with redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = main({"REPO_METADATA_OWNER": "o"})
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 403", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
 
 if __name__ == "__main__":

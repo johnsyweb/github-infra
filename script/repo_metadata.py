@@ -136,7 +136,11 @@ def sync(github: GitHub, owner: str, dry_run: bool) -> Counter[str]:
     print(f"Checking {len(names)} syncable repositories under {owner}…")
     counts: Counter[str] = Counter()
     for name in names:
-        outcome = apply_to_repo(github, f"{owner}/{name}", dry_run)
+        full_name = f"{owner}/{name}"
+        try:
+            outcome = apply_to_repo(github, full_name, dry_run)
+        except RuntimeError as err:
+            outcome = Outcome(FAILED, str(err))
         counts[outcome.kind] += 1
         if outcome.kind in {FAILED, SKIPPED}:
             print(f"warning: {outcome.message}", file=sys.stderr)
@@ -152,11 +156,14 @@ class GitHubCli:
     def _run(self, args: list[str], payload: dict[str, Any] | None = None) -> Any:
         result = subprocess.run(
             ["gh", *args],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
             input=json.dumps(payload) if payload is not None else None,
         )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise RuntimeError(f"gh {' '.join(args)}: {detail}")
         return json.loads(result.stdout) if result.stdout.strip() else None
 
     def list_syncable_repos(self, owner: str) -> list[str]:
@@ -206,8 +213,8 @@ class GitHubCli:
             err = result.stderr
             if "HTTP 404" in err or "Not Found" in err:
                 return None
-            raise SystemExit(
-                f"error: could not read {METADATA_PATH} from {full_name}: {err.strip()}"
+            raise RuntimeError(
+                f"could not read {METADATA_PATH} from {full_name}: {err.strip()}"
             )
         payload = json.loads(result.stdout)
         return base64.b64decode(payload["content"]).decode()
@@ -226,11 +233,15 @@ class GitHubCli:
 
 def main(environ: dict[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
-    counts = sync(
-        GitHubCli(),
-        env["REPO_METADATA_OWNER"],
-        dry_run=env.get("REPO_METADATA_DRY_RUN", "0") == "1",
-    )
+    try:
+        counts = sync(
+            GitHubCli(),
+            env["REPO_METADATA_OWNER"],
+            dry_run=env.get("REPO_METADATA_DRY_RUN", "0") == "1",
+        )
+    except RuntimeError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
     return 1 if counts[FAILED] else 0
 
 
