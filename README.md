@@ -37,24 +37,29 @@ Maintained. Covers Renovate membership, fleet CI rulesets, default repo settings
 
 ## Local development
 
-Requires `gh`, `python3`, and PyYAML:
+This project uses [mise](https://mise.jdx.dev/) for the Python version and tasks. Install mise, then:
 
 ```bash
-pip install -r requirements.txt
+mise trust
+mise run bootstrap
 gh auth login
-python3 -m unittest discover -s script -p 'test_*.py'
-python3 script/fleet_guard.py
-./script/sync-renovate-repos
-./script/sync-ci-rulesets
-DRY_RUN=1 ./script/sync-repo-settings
-DRY_RUN=1 ./script/sync-repo-metadata
-DIGEST_DRY_RUN=1 ./script/weekly-open-items-digest
-./script/generate-ccmenu-pipelines
 ```
+
+| Task                                                 | Description                                   |
+| ---------------------------------------------------- | --------------------------------------------- |
+| `mise run bootstrap`                                 | Install Python dependencies                   |
+| `mise run test`                                      | Run the unit tests                            |
+| `mise run fleet-guard`                               | Check fleet workflows against the merge gates |
+| `mise run sync-renovate-repos`                       | Sync Mend Renovate repository membership      |
+| `mise run sync-ci-rulesets`                          | Sync `require-ci-clean-build` rulesets        |
+| `DRY_RUN=1 mise run sync-repo-settings`              | Preview default repository settings           |
+| `DRY_RUN=1 mise run sync-repo-metadata`              | Preview description, homepage, and topics     |
+| `DIGEST_DRY_RUN=1 mise run weekly-open-items-digest` | Print the weekly digest without posting       |
+| `mise run generate-ccmenu-pipelines`                 | Generate `pipelines.json`                     |
 
 CI syncs mint a one-hour token from the fleet admin App. Local syncs use your `gh` login.
 
-**fleet-guard** reads each fleet repo’s workflows and fails when a required job is skipped on Renovate pull requests or after a needed job fails; a required check is not produced by any job; a repo pins an old aube-lock, one that still takes `status_check_names` (copies of required checks) or `ci_workflows` (CI started with `workflow_dispatch`, which isn’t linked to the pull request), instead of approving the pull request’s own CI after a lockfile commit; an aube repo has no `renovate-verify` twin; an action is pinned with a floating comment such as `# v6`, or a fleet repo is missing a ruleset entry. It runs Mondays 09:00 Australia/Sydney and on pull requests that touch `renovate/`, `requirements.txt`, or the guard itself.
+**fleet-guard** reads each fleet repo’s workflows and fails when a required job is skipped on Renovate pull requests or after a needed job fails; a required check is not produced by any job; a repo pins an old aube-lock, one that still takes `status_check_names` (copies of required checks) or `ci_workflows` (CI started with `workflow_dispatch`, which isn’t linked to the pull request), instead of approving the pull request’s own CI after a lockfile commit; an aube repo has no `renovate-verify` twin; an action is pinned with a floating comment such as `# v6`, or a fleet repo is missing a ruleset entry. It runs Mondays 09:00 Australia/Sydney and on pull requests that touch `renovate/`, `requirements.txt`, `mise.toml`, or the guard itself.
 
 First-time account setup:
 
