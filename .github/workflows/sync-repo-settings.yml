@@ -3,15 +3,16 @@ name: sync-repo-settings
 on:
   schedule:
     # Catch repos created during the week (Monday 10:00 Australia/Sydney).
-    - cron: '0 10 * * 1'
+    - cron: "0 10 * * 1"
       timezone: Australia/Sydney
   push:
     branches: [main]
     paths:
-      - 'settings/repos.yaml'
-      - 'script/sync-repo-settings'
-      - 'script/repo_settings.py'
-      - '.github/workflows/sync-repo-settings.yml'
+      - "settings/repos.yaml"
+      - "mise.toml"
+      - "script/sync-repo-settings"
+      - "script/repo_settings.py"
+      - ".github/workflows/sync-repo-settings.yml"
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.7.0
 
       - name: Create GitHub App installation token
         id: app-token
@@ -38,6 +42,4 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
-        run: |
-          chmod +x script/sync-repo-settings
-          ./script/sync-repo-settings
+        run: mise run sync-repo-settings

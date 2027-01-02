@@ -3,15 +3,16 @@ name: fleet-guard
 on:
   schedule:
     # Catch workflow drift in fleet repos (Monday 09:00 Australia/Sydney).
-    - cron: '0 9 * * 1'
+    - cron: "0 9 * * 1"
       timezone: Australia/Sydney
   pull_request:
     paths:
-      - 'renovate/**'
-      - 'requirements.txt'
-      - 'script/fleet_guard.py'
-      - 'script/ci_rulesets.py'
-      - '.github/workflows/fleet-guard.yml'
+      - "renovate/**"
+      - "requirements.txt"
+      - "mise.toml"
+      - "script/fleet_guard.py"
+      - "script/ci_rulesets.py"
+      - ".github/workflows/fleet-guard.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,8 +24,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
+      - name: Install mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.7.0
+
+      - name: Install dependencies
+        run: mise run bootstrap
 
       - name: Create GitHub App installation token
         id: app-token
@@ -41,4 +45,4 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
-        run: python3 script/fleet_guard.py
+        run: mise run fleet-guard

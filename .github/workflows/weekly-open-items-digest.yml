@@ -3,7 +3,7 @@ name: weekly-open-items-digest
 on:
   schedule:
     # Saturday 09:00 Australia/Sydney (follows AEDT/AEST).
-    - cron: '0 9 * * 6'
+    - cron: "0 9 * * 6"
       timezone: Australia/Sydney
   workflow_dispatch:
 
@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.7.0
 
       - name: Create GitHub App installation token
         id: app-token
@@ -38,5 +41,4 @@ jobs:
             echo "::error::Set repository secret SLACK_WEBHOOK_URL (Slack Incoming Webhook)"
             exit 1
           fi
-          chmod +x script/weekly-open-items-digest
-          ./script/weekly-open-items-digest
+          mise run weekly-open-items-digest
