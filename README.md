@@ -76,3 +76,7 @@ There is no versioned release. Merging to `main` runs the matching sync workflow
 ## Observability
 
 Every Saturday at 09:00 Australia/Sydney, **weekly-open-items-digest** posts open pull requests and issues for every `johnsyweb` repository to Slack. At 09:30, **generate-ccmenu-pipelines** uploads a [CCMenu](https://ccmenu.org/) `pipelines.json` of active default-branch workflows. Both use the read-only digest App. Dry-run or download commands are under Local development; smoke-test with **Actions → … → Run workflow**.
+
+## License
+
+[MIT](LICENSE)
