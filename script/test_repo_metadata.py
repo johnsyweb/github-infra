@@ -2,11 +2,13 @@
 """Behaviour of the repository metadata sync, with GitHub faked."""
 
 import io
+import subprocess
 import sys
 import unittest
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from repo_metadata import (
@@ -14,7 +16,9 @@ from repo_metadata import (
     SKIPPED,
     UNCHANGED,
     UPDATED,
+    GitHubCli,
     apply_to_repo,
+    main,
     parse_metadata,
     summary_line,
     sync,
@@ -232,6 +236,37 @@ class SyncTests(unittest.TestCase):
             summary_line(Counter()),
             "done: 0 updated, 0 already correct, 0 missing YAML, 0 not applied",
         )
+
+
+class GitHubCliErrorTests(unittest.TestCase):
+    def test_failed_write_includes_github_response(self):
+        failed = subprocess.CompletedProcess(
+            args=["gh"],
+            returncode=1,
+            stdout='{"message":"Resource not accessible by integration"}',
+            stderr="gh: Resource not accessible by integration (HTTP 403)\n",
+        )
+        with patch("repo_metadata.subprocess.run", return_value=failed):
+            with self.assertRaises(RuntimeError) as raised:
+                GitHubCli().patch_repo(
+                    "o/totes-awks",
+                    {"homepage": "https://github.com/o/totes-awks"},
+                )
+        self.assertIn("HTTP 403", str(raised.exception))
+        self.assertIn("Resource not accessible by integration", str(raised.exception))
+
+    def test_main_prints_github_error_without_traceback(self):
+        err = io.StringIO()
+        with patch("repo_metadata.GitHubCli") as cli:
+            cli.return_value.list_syncable_repos.side_effect = RuntimeError(
+                "gh api -X PATCH repos/o/totes-awks --input -: "
+                "gh: Resource not accessible by integration (HTTP 403)"
+            )
+            with redirect_stderr(err), redirect_stdout(io.StringIO()):
+                code = main({"REPO_METADATA_OWNER": "o"})
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 403", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
 
 if __name__ == "__main__":

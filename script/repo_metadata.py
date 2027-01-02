@@ -152,11 +152,14 @@ class GitHubCli:
     def _run(self, args: list[str], payload: dict[str, Any] | None = None) -> Any:
         result = subprocess.run(
             ["gh", *args],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
             input=json.dumps(payload) if payload is not None else None,
         )
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            raise RuntimeError(f"gh {' '.join(args)}: {detail}")
         return json.loads(result.stdout) if result.stdout.strip() else None
 
     def list_syncable_repos(self, owner: str) -> list[str]:
@@ -226,11 +229,15 @@ class GitHubCli:
 
 def main(environ: dict[str, str] | None = None) -> int:
     env = os.environ if environ is None else environ
-    counts = sync(
-        GitHubCli(),
-        env["REPO_METADATA_OWNER"],
-        dry_run=env.get("REPO_METADATA_DRY_RUN", "0") == "1",
-    )
+    try:
+        counts = sync(
+            GitHubCli(),
+            env["REPO_METADATA_OWNER"],
+            dry_run=env.get("REPO_METADATA_DRY_RUN", "0") == "1",
+        )
+    except RuntimeError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
     return 1 if counts[FAILED] else 0
 
 
