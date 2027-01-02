@@ -14,8 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Install mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.7.0
+
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: mise run bootstrap
 
       - name: Run unit tests
-        run: python3 -m unittest discover -s script -p 'test_*.py'
+        run: mise run test

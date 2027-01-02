@@ -1,0 +1,38 @@
+[tools]
+python = "3.15"
+
+[tasks.bootstrap]
+description = "Install Python dependencies"
+run = "python -m pip install -r requirements.txt"
+
+[tasks.test]
+description = "Run the unit tests"
+run = "python -m unittest discover -s script -p 'test_*.py'"
+
+[tasks.fleet-guard]
+description = "Check fleet workflows against the merge gates"
+run = "python script/fleet_guard.py"
+
+[tasks.sync-renovate-repos]
+description = "Sync Mend Renovate repository membership"
+run = "./script/sync-renovate-repos"
+
+[tasks.sync-ci-rulesets]
+description = "Sync require-ci-clean-build rulesets"
+run = "./script/sync-ci-rulesets"
+
+[tasks.sync-repo-settings]
+description = "Sync default repository settings"
+run = "./script/sync-repo-settings"
+
+[tasks.sync-repo-metadata]
+description = "Sync description, homepage, and topics from repo-metadata.yaml"
+run = "./script/sync-repo-metadata"
+
+[tasks.weekly-open-items-digest]
+description = "Build the weekly open pull request and issue digest"
+run = "./script/weekly-open-items-digest"
+
+[tasks.generate-ccmenu-pipelines]
+description = "Generate the CCMenu pipelines.json artifact"
+run = "./script/generate-ccmenu-pipelines"
