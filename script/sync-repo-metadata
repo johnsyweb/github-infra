@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Apply each repository's .github/repo-metadata.yaml to GitHub.
+# Requires: gh, python3, PyYAML, and GH_TOKEN (fleet admin App token) or gh auth.
+# Set DRY_RUN=1 to print planned changes without writing.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+owner="${GITHUB_REPOSITORY_OWNER:-johnsyweb}"
+
+if [[ -z "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ]]; then
+  if token="$(gh auth token 2>/dev/null)"; then
+    export GH_TOKEN="$token"
+  else
+    echo "error: set GH_TOKEN (fleet admin App installation token) or run gh auth login" >&2
+    exit 1
+  fi
+else
+  export GH_TOKEN="${GH_TOKEN:-$GITHUB_TOKEN}"
+fi
+
+export REPO_METADATA_OWNER="$owner"
+export REPO_METADATA_DRY_RUN="${DRY_RUN:-0}"
+
+python3 script/repo_metadata.py
