@@ -1,0 +1,47 @@
+name: sync-repo-metadata
+
+on:
+  schedule:
+    # Catch metadata YAML landed during the week (Monday 10:00 Australia/Sydney).
+    - cron: "0 10 * * 1"
+      timezone: Australia/Sydney
+  push:
+    branches: [main]
+    paths:
+      - "script/sync-repo-metadata"
+      - "script/repo_metadata.py"
+      - "requirements.txt"
+      - ".github/workflows/sync-repo-metadata.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create GitHub App installation token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FLEET_ADMIN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FLEET_ADMIN_APP_PRIVATE_KEY }}
+          # All repositories on the user installation (not only github-infra).
+          owner: ${{ github.repository_owner }}
+          permission-administration: write
+          permission-contents: read
+          permission-metadata: read
+
+      - name: Sync repository description, homepage, and topics
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: |
+          chmod +x script/sync-repo-metadata
+          ./script/sync-repo-metadata
